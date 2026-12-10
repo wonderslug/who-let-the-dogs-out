@@ -8,8 +8,8 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-dog-screen-test-guition}
-HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=dog-screen-test.local for a WG=0 bench build
+DEVICE=${DEVICE:-wltdo-test-guition}
+HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test.local for a WG=0 bench build
 LOG=$(mktemp -t dogs-step6-log)
 SW=input_boolean.dogs_test_neighbor_out
 OUR=input_select.dogs_test_our_request
@@ -112,7 +112,7 @@ pause "Network page: 'Simulate Wi-Fi down' off, then back to the main screen"
 expect_log "$M" "offline_reason wifi -> none" 10 "recovered at once"
 
 say "3. Real HA outage"
-echo "   HA: Settings > Devices & services > ESPHome > the dog-screen-test device > ⋮ > Disable."
+echo "   HA: Settings > Devices & services > ESPHome > the wltdo-test device > ⋮ > Disable."
 M=$(mark)
 pause "Disabled?"
 expect_log "$M" "offline_reason none -> ha" 50 "offline (ha) after the delay"
@@ -178,14 +178,14 @@ expect_log "$M" "tap: ignored \\(offline screen\\)" 5 "taps ignored"
 pause "Network page: 'Simulate HA down' off, then back to the main screen"
 
 say "8. Live build has no simulation"
-if (cd "$ROOT" && make build DEVICE=dog-screen-live-guition >/dev/null 2>&1); then
+if (cd "$ROOT" && make build DEVICE=wltdo-live-guition >/dev/null 2>&1); then
   pass "live build compiles"
-  n=$("$ROOT/.venv/bin/esphome" config "$ROOT/devices/dog-screen-live-guition.yaml" 2>/dev/null | grep -c 'sim_\(wifi\|tunnel\|api\)_down')
-  m=$(grep -c 'sim_\(wifi\|tunnel\|api\)_down' "$ROOT/devices/.esphome/build/dog-screen-live/src/main.cpp")
+  n=$("$ROOT/.venv/bin/esphome" config "$ROOT/devices/wltdo-live-guition.yaml" 2>/dev/null | grep -c 'sim_\(wifi\|tunnel\|api\)_down')
+  m=$(grep -c 'sim_\(wifi\|tunnel\|api\)_down' "$ROOT/devices/.esphome/build/wltdo-live/src/main.cpp")
   [ "$n" = 0 ] && [ "$m" = 0 ] && pass "no sim_* globals in the live config or generated code" \
     || fail "live build has sim_* (config $n, main.cpp $m)"
 else
-  fail "live build failed (make build DEVICE=dog-screen-live-guition)"
+  fail "live build failed (make build DEVICE=wltdo-live-guition)"
 fi
 
 echo; [ $FAILS -eq 0 ] && echo "ALL CHECKS PASSED" || echo "$FAILS check(s) FAILED"

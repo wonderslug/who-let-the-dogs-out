@@ -1,7 +1,8 @@
-# Dog screen - live environment on the Guition ESP32-S3-4848S040.
+# Who Let The Dogs Out (WLTDO) - live environment on the Guition ESP32-S3-4848S040.
 substitutions:
   env: live
-  ap_ssid: "DogStatus-Setup"
+  friendly_name: "Who Let The Dogs Out"
+  ap_ssid: "WLTDO-Setup"   # setup hotspot; the setup screen shows it
   board: guition
   # Secure link (common/wireguard.yaml). `make ... WG=0` builds without it (bench work).
   has_wireguard: "true"

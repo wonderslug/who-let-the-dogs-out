@@ -53,12 +53,11 @@ lvgl:
                   image_recolor: ${c_muted}
                   image_recolor_opa: COVER
               - label:
-                  text: "NEXT DOOR'S DOGS"
+                  text: "Who Let The Dogs Out"
                   align: LEFT_MID
                   x: 26
                   text_font: font_700_15
                   text_color: ${c_muted}
-                  text_letter_space: 1
               - label:
                   id: hdr_clock
                   text: "--:--"

@@ -7,12 +7,12 @@
 # "night_active -> N", "backlight ... -> N%". The debug night page: long-press the header clock,
 # then "Night". Its time offset (test builds only) moves the clock used for night mode:
 # -60 / +60 / Reset, and Night / Day (jump 30 min into the window / to noon).
-# Needs the Guition test device (dogs_test_*, dog-screen-test.local).
+# Needs the Guition test device (dogs_test_*, wltdo-test.local).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-dog-screen-test-guition}
-HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=dog-screen-test.local for a WG=0 bench build
+DEVICE=${DEVICE:-wltdo-test-guition}
+HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test.local for a WG=0 bench build
 LOG=$(mktemp -t dogs-step8-log)
 SW=input_boolean.dogs_test_neighbor_out
 OUR=input_select.dogs_test_our_request
@@ -187,9 +187,9 @@ check_screen "Stayed dim through the boot and is at night brightness now?"
 pause "Debug night page: tap Reset (offset 0), then Back"
 
 say "10. The live build has no time offset / simulation code"
-( cd "$ROOT" && make build DEVICE=dog-screen-live-guition >/tmp/dogs-step8-live.log 2>&1 ) \
+( cd "$ROOT" && make build DEVICE=wltdo-live-guition >/tmp/dogs-step8-live.log 2>&1 ) \
   && pass "live build compiles" || fail "live build failed (/tmp/dogs-step8-live.log)"
-SRC="$ROOT/devices/.esphome/build/dog-screen-live/src/main.cpp"
+SRC="$ROOT/devices/.esphome/build/wltdo-live/src/main.cpp"
 hits=$(grep -cE 'sim_time_offset|sim_night|night_sim|sim_wifi_down|sim_tunnel_down|sim_api_down|dbgnt_sim' "$SRC")
 [ "$hits" = 0 ] && pass "no simulation code in $SRC" || fail "$hits simulation line(s) in $SRC"
 

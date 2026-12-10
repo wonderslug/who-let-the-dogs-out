@@ -1,5 +1,5 @@
 # =============================================================================
-# FIREWALL PROBE - test builds only (devices/dog-screen-test-*.yaml, with has_wireguard "true")
+# FIREWALL PROBE - test builds only (devices/wltdo-test-*.yaml, with has_wireguard "true")
 # =============================================================================
 # "Probe network" on the debug Tunnel page (common/ui/debug_tunnel.yaml, extended here) tries
 # a TCP connection, through the tunnel, to each target in turn (2 s timeout each):

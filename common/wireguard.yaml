@@ -1,7 +1,7 @@
 # =============================================================================
 # WIREGUARD - the secure link to the pfSense router (devices with has_wireguard: "true")
 # =============================================================================
-# Included by devices/dog-screen-*.yaml only while has_wireguard is "true" (the device file
+# Included by devices/wltdo-*.yaml only while has_wireguard is "true" (the device file
 # picks common/wireguard_off.yaml otherwise: `make ... WG=0`). The device file sets:
 #   wg_address      the env's tunnel IP (test 10.8.10.3, live 10.8.10.2)
 #   wg_private_key  !secret wg_private_key_<env>

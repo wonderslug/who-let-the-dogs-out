@@ -1,11 +1,14 @@
-# Dog screen - test environment on the Guition ESP32-S3-4848S040.
+# Who Let The Dogs Out (WLTDO) - test environment on the Waveshare ESP32-S3-Touch-LCD-4B.
+# COMPILE-ONLY: the board file has placeholder pins (see boards/waveshare-s3-touch-lcd-4b.yaml).
+# Same ESPHome name as the Guition test device (wltdo-test); run only one of them.
 substitutions:
   env: test
-  ap_ssid: "DogStatus-Setup-Test"
+  friendly_name: "Who Let The Dogs Out (Test)"
+  ap_ssid: "WLTDO-Setup-Test"   # setup hotspot; the setup screen shows it
   # "none": no network in the YAML, as on live builds (first boot shows the setup screen).
   # "secrets": also join wifi_ssid from secrets.yaml (bench work).
   wifi_preset: "none"
-  board: guition
+  board: waveshare
   # Secure link (common/wireguard.yaml). `make ... WG=0` builds without it (bench work).
   has_wireguard: "true"
   wg_address: 10.8.10.3
@@ -19,7 +22,7 @@ substitutions:
   probe_lan_port: "9443"
 
 packages:
-  board: !include ../boards/guition-4848s040.yaml
+  board: !include ../boards/waveshare-s3-touch-lcd-4b.yaml
   base: !include ../common/base.yaml
   wifi_setup: !include ../common/wifi_setup.yaml
   wifi_preset: !include ../common/wifi_preset_${wifi_preset}.yaml   # test builds only

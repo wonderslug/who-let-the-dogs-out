@@ -10,10 +10,10 @@ substitutions:
   has_wireguard: "true"     # show all three check pills, as on devices (no real tunnel in the preview)
   offline_delay: "3"        # seconds; the device uses 30
   states_wait: "1"
-  ap_ssid: "DogStatus-Setup"  # as on live devices (the setup screen shows it)
+  ap_ssid: "WLTDO-Setup"  # as on live devices (the setup screen shows it)
 
 esphome:
-  name: dog-screen-preview
+  name: wltdo-preview
   on_boot:
     priority: -100
     then:

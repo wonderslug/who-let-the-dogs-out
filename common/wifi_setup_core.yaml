@@ -15,7 +15,7 @@
 # =============================================================================
 
 substitutions:
-  ap_ssid: "DogStatus-Setup"   # setup hotspot name (devices set it; shown on the setup screen)
+  ap_ssid: "WLTDO-Setup"   # setup hotspot name (devices set it; shown on the setup screen)
 
 globals:
   # scan results: after wifi_scan_finish, visible networks only (no hidden SSIDs), one per

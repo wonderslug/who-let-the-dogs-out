@@ -1,4 +1,4 @@
-# dog-screen
+# Who Let The Dogs Out (WLTDO)
 
 ESPHome touchscreen that shows the neighbor whether our dogs are outside.
 One codebase, several boards, two environments (`live`, `test`).
@@ -16,12 +16,12 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
 
 ## Build, flash, logs
 
-    make build DEVICE=dog-screen-test-guition
-    make flash DEVICE=dog-screen-test-guition [PORT=/dev/cu.wchusbserial2110]   # USB, first time
-    make ota   DEVICE=dog-screen-test-guition [ADDR=192.168.x.y]   # network: through the tunnel by default
-    make logs  DEVICE=dog-screen-test-guition [ADDR=...]
-    make build DEVICE=dog-screen-test-guition WG=0   # no WireGuard (bench work on the LAN);
-                                                     # use WG=0 for flash/ota/logs too, with ADDR=dog-screen-test.local
+    make build DEVICE=wltdo-test-guition
+    make flash DEVICE=wltdo-test-guition [PORT=/dev/cu.wchusbserial2110]   # USB, first time
+    make ota   DEVICE=wltdo-test-guition [ADDR=192.168.x.y]   # network: through the tunnel by default
+    make logs  DEVICE=wltdo-test-guition [ADDR=...]
+    make build DEVICE=wltdo-test-guition WG=0   # no WireGuard (bench work on the LAN);
+                                                # use WG=0 for flash/ota/logs too, with ADDR=wltdo-test.local
     make clean
 
 ## Desktop preview
@@ -52,13 +52,13 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
                liveness; wireguard_off = the no-tunnel stand-in; wireguard_probe = test-only firewall
                probe), theme,
                ui/ (one file per page; debug_tunnel = the Tunnel debug page, only with WireGuard)
-    devices/   entry points: dog-screen-<env>-<board>.yaml (sets env + board)
+    devices/   entry points: wltdo-<env>-<board>.yaml (sets env + board)
 
-- `env` substitution drives names: devices `dog-screen-${env}`, HA entities `dogs_${env}_*`,
+- `env` substitution drives names: devices `wltdo-${env}`, HA entities `dogs_${env}_*`,
   events `esphome.dogs_${env}_<event>`.
 - Board capabilities are substitutions (e.g. `has_speaker`).
 - Wi-Fi: no SSID in the YAML. With no network saved the screen shows the setup page: choose a
-  network on the screen, or join the `DogStatus-Setup` hotspot (test: `DogStatus-Setup-Test`)
+  network on the screen, or join the `WLTDO-Setup` hotspot (test: `WLTDO-Setup-Test`)
   with a phone and use the captive portal at 192.168.4.1. Settings › Wi-Fi › Forget clears it.
   Test devices pick `wifi_preset: "none"` (default, same as live) or `"secrets"` (also join
   `wifi_ssid`/`wifi_password` from secrets.yaml, for bench work).
@@ -84,7 +84,7 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
 
 ## Secure link (WireGuard)
 
-Devices with `has_wireguard: "true"` (all `dog-screen-test-*` and `dog-screen-live-*`) keep a
+Devices with `has_wireguard: "true"` (all `wltdo-test-*` and `wltdo-live-*`) keep a
 WireGuard tunnel to the pfSense router (`common/wireguard.yaml`); Home Assistant reaches the
 screen through it, so the screen works from the neighbor's network.
 
@@ -107,14 +107,14 @@ screen through it, so the screen works from the neighbor's network.
   timings; "Probe network" in test builds).
 
 Pointing Home Assistant at the tunnel (once per device): Settings › Devices & services › ESPHome ›
-the device's entry (e.g. "Dog Screen test") › ⋮ › Reconfigure › Host `10.8.10.3` (live
+the device's entry (e.g. "Who Let The Dogs Out (Test)") › ⋮ › Reconfigure › Host `10.8.10.3` (live
 `10.8.10.2`), port 6053 › Submit. HA keeps the encryption key and entities. If the entry is
 offline while the device is on the home LAN, HA's discovery can set the host back to its LAN
 address; check it after bench work.
 
 ## Setup hotspot
 
-The `DogStatus-Setup` hotspot is open (no password), as in the setup mockup. It is up while no
+The `WLTDO-Setup` hotspot is open (no password), as in the setup mockup. It is up while no
 network is saved, and as a fallback once the saved network has been unreachable for 1 minute.
 While it is up, anyone in range can join it and, through the captive portal:
 - set the screen's Wi-Fi (point it at their own network), and
@@ -126,4 +126,4 @@ While it is up, anyone in range can join it and, through the captive portal:
 | Board | Status |
 |---|---|
 | Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons, request states, request alert (visual chime) and "No connection" screen, Settings screen (sliders button), night mode and idle dimming (first touch only wakes), Wi-Fi setup (setup screen, scan list, on-screen keyboard, hotspot + captive portal, Forget) + secure link (WireGuard to pfSense, "Secure link" offline case, firewall probe in test builds) + debug page with Night (time offset in test builds), Network and Tunnel pages (long-press the clock) |
-| Waveshare ESP32-S3-Touch-LCD-4B | compile-only stub (`make build DEVICE=dog-screen-test-waveshare`): placeholder pins, chime_play TODO (ES8311 speaker) |
+| Waveshare ESP32-S3-Touch-LCD-4B | compile-only stub (`make build DEVICE=wltdo-test-waveshare`): placeholder pins, chime_play TODO (ES8311 speaker) |

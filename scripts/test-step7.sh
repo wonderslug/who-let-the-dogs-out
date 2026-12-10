@@ -7,8 +7,8 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-dog-screen-test-guition}
-HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=dog-screen-test.local for a WG=0 bench build
+DEVICE=${DEVICE:-wltdo-test-guition}
+HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test.local for a WG=0 bench build
 LOG=$(mktemp -t dogs-step7-log)
 SW=input_boolean.dogs_test_neighbor_out
 OUR=input_select.dogs_test_our_request

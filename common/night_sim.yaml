@@ -1,5 +1,5 @@
 # =============================================================================
-# NIGHT SIMULATION - test builds only (devices/dog-screen-test-*.yaml, preview)
+# NIGHT SIMULATION - test builds only (devices/wltdo-test-*.yaml, preview)
 # =============================================================================
 # sim_time_offset_min shifts the clock used for night_active (and nothing else: the
 # header clock, timers and request times keep the real time), so night mode can be

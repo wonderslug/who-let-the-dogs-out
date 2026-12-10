@@ -1,5 +1,5 @@
 # =============================================================================
-# CONNECTIVITY SIMULATION - test builds only (devices/dog-screen-test-*.yaml, preview)
+# CONNECTIVITY SIMULATION - test builds only (devices/wltdo-test-*.yaml, preview)
 # =============================================================================
 # sim_wifi_down / sim_tunnel_down / sim_api_down make that layer count as down
 # (on top of the real state). Toggled from the debug page (Network) or preview keys.

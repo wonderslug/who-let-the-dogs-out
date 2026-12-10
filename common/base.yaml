@@ -6,9 +6,15 @@
 # SSID in the YAML (test devices may add one with wifi_preset: "secrets").
 # =============================================================================
 
+substitutions:
+  project_version: "0.1.0"   # esphome project metadata (shown in HA's device info)
+
 esphome:
-  name: dog-screen-${env}
-  friendly_name: Dog Screen ${env}
+  name: wltdo-${env}
+  friendly_name: ${friendly_name}   # set by each device file
+  project:
+    name: wonderslug.wltdo
+    version: ${project_version}
 
 esp32:
   framework:

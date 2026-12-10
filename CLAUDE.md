@@ -11,7 +11,7 @@ ESPHome project; see README.md. Conventions:
 - Only `common/display_power.yaml` controls the backlight; other files call `wake_screen(reason)`
   (or `backlight_preview` for sliders). `night_active` comes from `common/night_mode.yaml`.
 - `api_up` / `offline_reason` come from `common/connectivity_core.yaml`. Test-only code (failure
-  simulation) goes in files that only `dog-screen-test-*` devices include, never in live builds.
+  simulation) goes in files that only `wltdo-test-*` devices include, never in live builds.
 - Every HA entity is `dogs_${env}_*`; events are `esphome.dogs_${env}_*` via `homeassistant.event`
   (no "allow device to perform HA actions"). Attach UI behaviour to HA sensors with `!extend`.
 - Never commit `secrets.yaml` or `.env`. Do not create anything in Home Assistant.

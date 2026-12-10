@@ -8,11 +8,11 @@
 # comes over USB and survives tunnel outages (PORT=/dev/cu.* to choose; PORT=none forces the
 # tunnel). Without USB the log goes through the tunnel (10.8.10.3) and drops while it is down.
 # Needs: the Guition test device flashed with has_wireguard "true", HA's ESPHome entry for
-# dog-screen-test pointing at 10.8.10.3 (see README "Secure link"), secrets.yaml filled in.
+# wltdo-test pointing at 10.8.10.3 (see README "Secure link"), secrets.yaml filled in.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-dog-screen-test-guition}
+DEVICE=${DEVICE:-wltdo-test-guition}
 TUNNEL_IP=10.8.10.3
 PORT=${PORT:-$(ls /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.usbmodem* 2>/dev/null | head -1)}
 [ "$PORT" = none ] && PORT=
@@ -106,7 +106,7 @@ if want 1; then
   fi
   check_screen "Debug (long-press the clock) > Network > Tunnel: 'Peer online: yes', 'Secure link: up', last handshake under 2 min?"
   expect_log "$M" "Home Assistant .*connected" 90 "HA connected"
-  check_screen "HA: Settings > Devices & services > ESPHome > Dog Screen test shows host 10.8.10.3 and the device online?"
+  check_screen "HA: Settings > Devices & services > ESPHome > Who Let The Dogs Out (Test) shows host 10.8.10.3 and the device online?"
   echo "   Steps 2-9 on this build: run scripts/test-step{3,4,5,6,7,8,9}.sh now (another terminal) if you"
   echo "   want them on the home Wi-Fi too; they log through $TUNNEL_IP by default."
   pause "Continue with the hotspot"
@@ -165,7 +165,7 @@ fi
 if want 4; then
   say "4. Secure link down at our end (pfSense)"
   [ -z "$PORT" ] && echo "   (no USB log: timings come from the screen only)"
-  pause "Note the Uptime on the Tunnel page. Then in pfSense disable the dog-screen-test peer (or block the WireGuard port on WAN); press Enter right after"
+  pause "Note the Uptime on the Tunnel page. Then in pfSense disable the wltdo-test peer (or block the WireGuard port on WAN); press Enter right after"
   M=$(mark); T0=$(now_s)
   if t1=$(wait_log "$M" "secure link down" 90); then
     pass "secure link down detected"
@@ -192,7 +192,7 @@ fi
 
 if want 5; then
   say "5. Home Assistant down with the tunnel up"
-  echo "   HA: Settings > Devices & services > ESPHome > Dog Screen test > ⋮ > Disable"
+  echo "   HA: Settings > Devices & services > ESPHome > Who Let The Dogs Out (Test) > ⋮ > Disable"
   M=$(mark)
   pause "Disabled? (Enter)"
   expect_log "$M" "offline_reason none -> ha" 60 "offline (ha) after the delay"
@@ -205,7 +205,7 @@ fi
 
 if want 6; then
   say "6. Reboot on the hotspot: sntp clock, tunnel, night mode before HA"
-  echo "   HA: disable the Dog Screen test entry again, so the clock and night mode can only come from sntp."
+  echo "   HA: disable the Who Let The Dogs Out (Test) entry again, so the clock and night mode can only come from sntp."
   pause "Disabled? (Enter)"
   M=$(mark)
   pause "Unplug the screen's power (USB) for 5 s and plug it back in; press Enter when it is plugged in"
@@ -226,10 +226,10 @@ fi
 
 if want 7; then
   say "7. Live build: live keys, 10.8.10.2, no probe"
-  if (cd "$ROOT" && make build DEVICE=dog-screen-live-guition >/dev/null 2>&1); then
+  if (cd "$ROOT" && make build DEVICE=wltdo-live-guition >/dev/null 2>&1); then
     pass "live build compiles"
-    L="$ROOT/devices/.esphome/build/dog-screen-live/src/main.cpp"
-    T="$ROOT/devices/.esphome/build/dog-screen-test/src/main.cpp"
+    L="$ROOT/devices/.esphome/build/wltdo-live/src/main.cpp"
+    T="$ROOT/devices/.esphome/build/wltdo-test/src/main.cpp"
     grep -q 'wg->set_address("10.8.10.2")' "$L" && pass "tunnel address 10.8.10.2" || fail "live tunnel address"
     n=$(grep -cE 'dogs_probe|wg_probe|probe_text|Probe network|dbgt_probe' "$L")
     [ "$n" = 0 ] && pass "no probe code in the live build" || fail "live build has $n probe reference(s)"
@@ -239,7 +239,7 @@ if want 7; then
     [ -n "$tk" ] && [ "$lk" != "$tk" ] && pass "live private key differs from the test key" || fail "live/test private keys (same, or no test build)"
     grep -q 'wg->set_reboot_timeout(0)' "$L" && pass "no reboot on a dead tunnel" || fail "live reboot_timeout"
   else
-    fail "live build failed (make build DEVICE=dog-screen-live-guition)"
+    fail "live build failed (make build DEVICE=wltdo-live-guition)"
   fi
   "$ROOT/.venv/bin/python" "$ROOT/scripts/wg_handshake.py" live >/dev/null && pass "pfSense answers the live peer" || fail "pfSense does not answer the live peer"
 fi

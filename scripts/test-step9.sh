@@ -3,7 +3,7 @@
 # captive portal, Forget, fallback hotspot, live build has no credentials).
 #   scripts/test-step9.sh [PORT=/dev/cu.wchusbserial...]
 # The test device must be built with wifi_preset: "none" (the default in
-# devices/dog-screen-test-guition.yaml), i.e. no network in the YAML, exactly like live.
+# devices/wltdo-test-guition.yaml), i.e. no network in the YAML, exactly like live.
 # The device moves between "no network" and your network, so its log is read over USB
 # (esphome logs --device $PORT, in the background): keep the USB cable plugged in.
 # You tap and look; the script times things from the log ("wifi_setup" lines, the wifi
@@ -11,9 +11,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-dog-screen-test-guition}
+DEVICE=${DEVICE:-wltdo-test-guition}
 PORT=${PORT:-$(ls /dev/cu.wchusbserial* /dev/cu.usbserial* /dev/cu.usbmodem* 2>/dev/null | head -1)}
-AP=DogStatus-Setup-Test
+AP=WLTDO-Setup-Test
 LOG=$(mktemp -t dogs-step9-log)
 FAILS=0
 SKIPS=0
@@ -71,7 +71,7 @@ start_log
 wait_log "$M" "AP SSID: '$AP'" 20 && pass "hotspot $AP set up (log)" || echo "   (boot log missed: checked on the phone below)"
 wait_log "$M" 'no network saved: setup screen' 5 && pass "setup screen (log)" || echo "   (boot log missed: checked on the screen below)"
 expect_no_log "$M" 'offline_reason none -> wifi' "no offline screen without a saved network"
-check_screen "'Let's get connected' with DogStatus-Setup-Test in step 1, as in docs/mockups/setup.png?"
+check_screen "'Let's get connected' with WLTDO-Setup-Test in step 1, as in docs/mockups/setup.png?"
 check_screen "Your phone lists the Wi-Fi '$AP' (open, no password)?"
 pause "Do not join it yet."
 
@@ -161,15 +161,15 @@ pause "Turn the router back ON, then press Enter (do not touch the screen)"
 expect_log "$M" 'offline_reason wifi -> none|offline_reason [a-z]+ -> none' 240 "reconnected by itself"
 check_screen "Main screen back with the dog status, hotspot gone from the phone's list?"
 
-say "9. Live build: no SSID or password compiled in, hotspot DogStatus-Setup"
-( cd "$ROOT" && make build DEVICE=dog-screen-live-guition >/tmp/dogs-step9-live.log 2>&1 ) \
+say "9. Live build: no SSID or password compiled in, hotspot WLTDO-Setup"
+( cd "$ROOT" && make build DEVICE=wltdo-live-guition >/tmp/dogs-step9-live.log 2>&1 ) \
   && pass "live build compiles" || fail "live build failed (/tmp/dogs-step9-live.log)"
-"$ROOT/.venv/bin/python" - "$ROOT" <<'EOF' && pass "no credentials in the live build; hotspot DogStatus-Setup" || fail "live build check (see above)"
+"$ROOT/.venv/bin/python" - "$ROOT" <<'EOF' && pass "no credentials in the live build; hotspot WLTDO-Setup" || fail "live build check (see above)"
 import pathlib, re, sys, yaml
 root = pathlib.Path(sys.argv[1])
 sec = yaml.safe_load(open(root / "secrets.yaml"))
-src = (root / "devices/.esphome/build/dog-screen-live/src/main.cpp").read_text()
-binf = (root / "devices/.esphome/build/dog-screen-live/build/firmware.factory.bin").read_bytes()
+src = (root / "devices/.esphome/build/wltdo-live/src/main.cpp").read_text()
+binf = (root / "devices/.esphome/build/wltdo-live/build/firmware.factory.bin").read_bytes()
 bad = 0
 for k in ("wifi_ssid", "wifi_password"):
     v = str(sec[k])
@@ -178,8 +178,8 @@ for k in ("wifi_ssid", "wifi_password"):
 if "add_sta(" in src:
     print("   the live build configures a network (add_sta)"); bad += 1
 aps = re.findall(r'set_ssid\("([^"]*)"', src)
-if aps != ["DogStatus-Setup"]:
-    print(f"   AP SSID(s) {aps}, wanted ['DogStatus-Setup']"); bad += 1
+if aps != ["WLTDO-Setup"]:
+    print(f"   AP SSID(s) {aps}, wanted ['WLTDO-Setup']"); bad += 1
 sys.exit(1 if bad else 0)
 EOF
 
