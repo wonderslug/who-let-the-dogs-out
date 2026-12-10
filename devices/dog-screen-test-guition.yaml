@@ -1,12 +1,17 @@
 # Dog screen - test environment on the Guition ESP32-S3-4848S040.
 substitutions:
   env: test
+  ap_ssid: "DogStatus-Setup-Test"
+  # "none": no network in the YAML, as on live builds (first boot shows the setup screen).
+  # "secrets": also join wifi_ssid from secrets.yaml (bench work).
+  wifi_preset: "none"
   board: guition
 
 packages:
   board: !include ../boards/guition-4848s040.yaml
   base: !include ../common/base.yaml
-  wifi_test: !include ../common/wifi_test.yaml
+  wifi_setup: !include ../common/wifi_setup.yaml
+  wifi_preset: !include ../common/wifi_preset_${wifi_preset}.yaml   # test builds only
   theme: !include ../common/theme.yaml
   ha: !include ../common/ha.yaml
   ui_core: !include ../common/ui/lvgl.yaml
@@ -20,6 +25,9 @@ packages:
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
   ui_settings: !include ../common/ui/settings.yaml
+  ui_setup: !include ../common/ui/setup.yaml
+  ui_wifi_list: !include ../common/ui/wifi_list.yaml
+  ui_wifi_password: !include ../common/ui/wifi_password.yaml
   ui_debug: !include ../common/ui/debug.yaml
   ui_debug_night: !include ../common/ui/debug_night.yaml
   night_sim: !include ../common/night_sim.yaml                 # test builds only

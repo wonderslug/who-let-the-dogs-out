@@ -1,0 +1,128 @@
+# =============================================================================
+# WI-FI SETUP (portable core) - scan results, connect / forget hooks
+# =============================================================================
+# Included by common/wifi_setup.yaml (devices) and the desktop preview mock, which
+# fill in the three hardware hooks:
+#   wifi_hw_scan     start a scan; when it ends, fill wifi_scan_ssid / _rssi / _lock with
+#                    the raw results (one entry per access point, "" = hidden SSID) and
+#                    run wifi_scan_finish
+#   wifi_hw_connect  join wifi_try_ssid with wifi_try_pw and save it; when it ends, set
+#                    wifi_try_ok and run wifi_connect_done
+#   wifi_hw_forget   clear the saved network, disconnect, bring up the setup hotspot
+# The pages (common/ui/setup.yaml, wifi_list.yaml, wifi_password.yaml) only call
+# wifi_scan_request / wifi_connect / wifi_forget and react to wifi_scan_finish /
+# wifi_connect_done (!extend). wifi_saved itself lives in connectivity_core.yaml.
+# =============================================================================
+
+substitutions:
+  ap_ssid: "DogStatus-Setup"   # setup hotspot name (devices set it; shown on the setup screen)
+
+globals:
+  # scan results: after wifi_scan_finish, visible networks only (no hidden SSIDs), one per
+  # SSID (strongest), sorted by signal, at most 12
+  - {id: wifi_scan_ssid, type: std::vector<std::string>}
+  - {id: wifi_scan_rssi, type: std::vector<int>}
+  - {id: wifi_scan_lock, type: std::vector<int>}      # 1 = needs a password
+  - {id: wifi_scanning,  type: bool, initial_value: "false"}
+  - {id: wifi_scan_count, type: int, initial_value: "0"}   # finished scans (0 = none yet)
+  # connecting
+  - {id: wifi_try_ssid,  type: std::string}
+  - {id: wifi_try_pw,    type: std::string}
+  - {id: wifi_try_ok,    type: bool, initial_value: "false"}
+  - {id: wifi_busy,      type: bool, initial_value: "false"}   # a connect attempt is running
+
+script:
+  - id: wifi_hw_scan
+    then:
+      - lambda: '// filled in by wifi_setup.yaml / the preview mock (!extend)'
+  - id: wifi_hw_connect
+    then:
+      - lambda: '// filled in by wifi_setup.yaml / the preview mock (!extend)'
+  - id: wifi_hw_forget
+    then:
+      - lambda: '// filled in by wifi_setup.yaml / the preview mock (!extend)'
+
+  # Scan now (the caller checks the page and the 10 s limit).
+  - id: wifi_scan_start
+    then:
+      - lambda: 'id(wifi_scanning) = true;'
+      - script.execute: wifi_hw_scan
+
+  # Raw results in -> drop hidden, keep the strongest per SSID (locked if any of its
+  # access points is), sort by signal, keep 12. Pages refresh from their !extend.
+  - id: wifi_scan_finish
+    then:
+      - lambda: |-
+          auto &ss = id(wifi_scan_ssid);
+          auto &rs = id(wifi_scan_rssi);
+          auto &ls = id(wifi_scan_lock);
+          struct Net { std::string ssid; int rssi; int lock; };
+          std::vector<Net> out;
+          const size_t n = std::min(ss.size(), std::min(rs.size(), ls.size()));
+          for (size_t i = 0; i < n; i++) {
+            if (ss[i].empty()) continue;                           // hidden network
+            auto it = std::find_if(out.begin(), out.end(), [&](const Net &o) { return o.ssid == ss[i]; });
+            if (it == out.end()) { out.push_back({ss[i], rs[i], ls[i]}); continue; }
+            it->lock |= ls[i];
+            if (rs[i] > it->rssi) it->rssi = rs[i];
+          }
+          std::stable_sort(out.begin(), out.end(), [](const Net &a, const Net &b) { return a.rssi > b.rssi; });
+          if (out.size() > 12) out.resize(12);
+          ss.clear(); rs.clear(); ls.clear();
+          for (auto &o : out) { ss.push_back(o.ssid); rs.push_back(o.rssi); ls.push_back(o.lock); }
+          id(wifi_scanning) = false;
+          id(wifi_scan_count)++;
+          ESP_LOGI("wifi_setup", "scan: %u networks", (unsigned) ss.size());
+
+  # Join (and save) a network. Empty password = open network.
+  - id: wifi_connect
+    parameters:
+      ssid: string
+      password: string
+    then:
+      - if:
+          condition:
+            lambda: 'return id(wifi_busy);'
+          then:
+            - logger.log: {level: WARN, tag: wifi_setup, format: "connect: already connecting"}
+          else:
+            - lambda: |-
+                id(wifi_busy) = true;
+                id(wifi_try_ssid) = ssid;
+                id(wifi_try_pw) = password;
+                id(wifi_try_ok) = false;
+                ESP_LOGI("wifi_setup", "connect: '%s' (%s)", ssid.c_str(), password.empty() ? "open" : "password");
+            - script.execute: wifi_connect_guard
+            - script.execute: wifi_hw_connect
+
+  # Never leave the UI stuck in "Connecting…" if the hardware never answers
+  # (wifi.configure can take 2 x 30 s when it falls back to the old network).
+  - id: wifi_connect_guard
+    mode: restart
+    then:
+      - delay: 90s
+      - if:
+          condition:
+            lambda: 'return id(wifi_busy);'
+          then:
+            - logger.log: {level: WARN, tag: wifi_setup, format: "connect: no answer after 90 s, giving up"}
+            - lambda: 'id(wifi_try_ok) = false;'
+            - script.execute: wifi_connect_done
+
+  # Result of wifi_hw_connect (wifi_try_ok). Pages react with !extend.
+  - id: wifi_connect_done
+    then:
+      - script.stop: wifi_connect_guard
+      - lambda: |-
+          id(wifi_busy) = false;
+          id(wifi_try_pw).clear();             // don't keep the password around
+          if (id(wifi_try_ok)) id(wifi_saved) = true;
+          ESP_LOGI("wifi_setup", "connect: '%s' %s", id(wifi_try_ssid).c_str(), id(wifi_try_ok) ? "connected" : "FAILED");
+
+  # Settings > Wi-Fi > Forget (confirmed).
+  - id: wifi_forget
+    then:
+      - logger.log: {tag: wifi_setup, format: "forget: clearing the saved network"}
+      - lambda: 'id(wifi_saved) = false;'
+      - script.execute: wifi_hw_forget
+      - script.execute: connectivity_check

@@ -26,7 +26,8 @@
 # (below), a brightness slider (backlight_preview). The offline screen does not.
 # Night transitions (night_mode.yaml night_changed) fade to the new level, keeping
 # the dimmed state. Until night_ready (time synced after boot) the level is capped at
-# the dimmer of the two brightness settings, so a reboot at night is never bright.
+# the dimmer of the two brightness settings, so a reboot at night is never bright (except
+# while no Wi-Fi network is saved: the setup screen has no clock and needs to be readable).
 # At boot the board's light restores its last level until the first refresh (~1 s).
 # Needs the board's `backlight` light, lvgl (main_lvgl), settings_state.yaml,
 # night_mode.yaml and the data layer globals (dogs_globals.yaml).
@@ -77,7 +78,9 @@ script:
     then:
       - lambda: |-
           int p = id(screen_dimmed) ? ${bl_idle_level} : ${bl_active_level};
-          if (!id(night_ready))         // time not known yet: never brighter than the night setting
+          // Time not known yet: never brighter than the night setting. Not on the setup screen
+          // (no network saved): without Wi-Fi the time never arrives, and setup needs a readable screen.
+          if (!id(night_ready) && id(wifi_saved))
             p = std::min(p, std::max(${backlight_floor}, std::min(id(day_brightness), id(night_brightness))));
           if (p != id(backlight_level)) {
             ESP_LOGD("backlight", "-> %d%% (%s%s%s)", p, id(night_active) ? "night" : "day",

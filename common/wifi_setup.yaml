@@ -1,0 +1,152 @@
+# =============================================================================
+# WI-FI SETUP (devices) - hotspot, captive portal, saving / forgetting a network
+# =============================================================================
+# Live builds have no SSID in the YAML: the neighbor sets the network on the screen
+# (wifi.configure) or with a phone on the setup hotspot (captive portal).
+# Test builds pick wifi_preset ("none" = same as live, "secrets" = also join wifi_ssid
+# from secrets.yaml, for bench work) via common/wifi_preset_<preset>.yaml.
+#
+# Hotspot ${ap_ssid}, open (no password; see README "Setup hotspot"), at 192.168.4.1:
+#   up at once while no network is saved, and as a fallback once the saved network has been
+#   unreachable for ap_timeout (1 min); goes down when the device connects.
+#   The ESPHome 2026.11.0 captive portal page also has an "OTA Update" form (/update,
+#   accepted while the portal is active, no password): anyone in range can flash firmware
+#   while the hotspot is up.
+#
+# Saving: wifi.configure (save, 30 s timeout). In this version a failed attempt goes back to
+# the previously saved network (WiFiConfigureAction keeps old_sta_); with none it "saves" an
+# empty SSID. dogs_wifi::after_attempt (wifi_setup.h) then writes the right record to flash
+# (or drops back to setup mode), because the action's own saves can land on a preference key
+# that boot never reads. Forget erases the records and restarts Wi-Fi without a network.
+#
+# "Is a network saved?": dogs_wifi::network_saved() = has_sta() with a non-empty SSID
+# (WiFiComponent::has_sta() counts YAML, loaded and newly saved networks). Read every second
+# into wifi_saved (connectivity_core.yaml).
+#
+# API reboot_timeout: ESPHome reboots after 15 min without a Home Assistant connection, which
+# would reboot the setup screen every 15 min (in the middle of typing a password). Off at boot;
+# armed (15 min, as before) once HA has connected while a network is saved; off again on Forget.
+# =============================================================================
+
+substitutions:
+  wifi_preset: "none"          # test devices: "none" | "secrets" (common/wifi_preset_*.yaml)
+  # C++: true when the YAML itself has a network (wifi_preset "secrets"); decides which flash
+  # key holds the saved network (wifi_setup.h boot_key)
+  wifi_yaml_networks: '(std::string("${wifi_preset}") == "secrets")'
+
+esphome:
+  includes:
+    - ../common/wifi_setup.h
+
+packages:
+  core: !include wifi_setup_core.yaml
+
+wifi:
+  ap:
+    ssid: "${ap_ssid}"
+    ap_timeout: 1min
+
+captive_portal:
+
+api:
+  reboot_timeout: 0s           # armed at runtime, see the header
+
+globals:
+  - {id: wifi_prev_ssid, type: std::string}    # network saved before the current attempt ("" = none)
+  - {id: wifi_prev_pw,   type: std::string}
+  - {id: api_reboot_armed, type: bool, initial_value: "false"}
+  - {id: wifi_scan_seen, type: uint32_t, initial_value: "0"}   # dogs_wifi::scan_done_count() at scan start
+  - {id: wifi_scan_started, type: bool, initial_value: "false"}
+
+script:
+  - id: !extend connectivity_read
+    then:
+      - lambda: |-
+          id(wifi_saved) = dogs_wifi::network_saved();
+          // API reboot watchdog: only once HA has been seen with a network saved.
+          if (!id(wifi_saved) && id(api_reboot_armed)) {
+            api::global_api_server->set_reboot_timeout(0);
+            id(api_reboot_armed) = false;
+            ESP_LOGI("wifi_setup", "no network saved: API reboot timeout off");
+          } else if (id(wifi_saved) && id(layer_ha) && !id(api_reboot_armed)) {
+            api::global_api_server->set_reboot_timeout(15 * 60 * 1000);
+            id(api_reboot_armed) = true;
+            ESP_LOGI("wifi_setup", "HA connected: API reboot timeout 15 min");
+          }
+          // Keep the flash record in step with the network in use (cheap; writes only on change).
+          static uint32_t last = 0;
+          if (!id(wifi_busy) && millis() - last > 10000) {
+            last = millis();
+            dogs_wifi::persist_check(${wifi_yaml_networks});
+          }
+
+  - id: !extend wifi_hw_scan
+    then:
+      # The driver refuses a scan while the component is connecting or scanning itself (saved
+      # network unreachable): try again every 2 s; any scan that finishes meanwhile counts too.
+      - lambda: 'id(wifi_scan_seen) = dogs_wifi::scan_done_count();'
+      - repeat:
+          count: 4
+          then:
+            - if:
+                condition:
+                  lambda: 'return dogs_wifi::scan_done_count() == id(wifi_scan_seen) && !id(wifi_scan_started);'
+                then:
+                  - lambda: 'id(wifi_scan_started) = dogs_wifi::scan_start();'
+                  - if:
+                      condition:
+                        lambda: 'return !id(wifi_scan_started);'
+                      then:
+                        - delay: 2s
+      - wait_until:
+          condition:
+            lambda: 'return dogs_wifi::scan_done_count() != id(wifi_scan_seen);'
+          timeout: 10s
+      - lambda: 'id(wifi_scan_started) = false;'
+      - delay: 300ms               # the component stores the records in its own loop
+      - lambda: |-
+          auto &ss = id(wifi_scan_ssid);
+          auto &rs = id(wifi_scan_rssi);
+          auto &ls = id(wifi_scan_lock);
+          ss.clear(); rs.clear(); ls.clear();
+          for (const auto &r : wifi::global_wifi_component->get_scan_result()) {
+            ss.push_back(r.get_is_hidden() ? std::string() : std::string(r.get_ssid().c_str()));
+            rs.push_back(r.get_rssi());
+            ls.push_back(r.get_with_auth() ? 1 : 0);
+          }
+          dogs_wifi::scan_release();   // the component may drop full results again
+      - script.execute: wifi_scan_finish
+
+  - id: !extend wifi_hw_connect
+    then:
+      - lambda: |-
+          id(wifi_prev_ssid) = dogs_wifi::saved_ssid();
+          id(wifi_prev_pw) = dogs_wifi::saved_password();
+          // API reboot watchdog off while the connection changes
+          api::global_api_server->set_reboot_timeout(0);
+          id(api_reboot_armed) = false;
+      - wifi.configure:
+          ssid: !lambda 'return id(wifi_try_ssid);'
+          password: !lambda 'return id(wifi_try_pw);'
+          save: true
+          timeout: 30s             # ESPHome 2026.11.0 calls it timeout (connection timeout)
+          on_connect:
+            - lambda: |-
+                dogs_wifi::after_attempt(true, ${wifi_yaml_networks}, id(wifi_prev_ssid), id(wifi_prev_pw));
+                id(wifi_try_ok) = true;
+                id(wifi_prev_pw).clear();
+            - script.execute: wifi_connect_done
+          on_error:
+            - lambda: |-
+                dogs_wifi::after_attempt(false, ${wifi_yaml_networks}, id(wifi_prev_ssid), id(wifi_prev_pw));
+                id(wifi_try_ok) = false;
+                id(wifi_prev_pw).clear();
+                id(wifi_saved) = dogs_wifi::network_saved();
+            - script.execute: wifi_connect_done
+
+  - id: !extend wifi_hw_forget
+    then:
+      - lambda: |-
+          dogs_wifi::forget(${wifi_yaml_networks});
+          api::global_api_server->set_reboot_timeout(0);
+          id(api_reboot_armed) = false;

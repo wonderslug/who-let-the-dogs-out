@@ -11,6 +11,8 @@
 # display at once, sends esphome.dogs_${env}_back_in_minutes 1.5 s after the last
 # press and reverts the display if HA has not matched it 5 s later.
 # The Wi-Fi tab reads wifi_ssid / wifi_rssi / offline_reason (connectivity_core.yaml).
+# Choose opens Choose Wi-Fi (common/ui/wifi_list.yaml, Back returns here); Forget opens the
+# confirmation dialog (fg_dialog), whose Forget runs wifi_forget and shows the setup screen.
 # Layout: header y 20-60, tab bar y 72-116, rows of 440x68 from y 128 (8 px gaps).
 # Widget YAML for the rows is repetitive on purpose (one block per row).
 # =============================================================================
@@ -80,6 +82,7 @@ lvgl:
       bg_color: ${c_bg}
       on_load:
         - lambda: 'id(settings_test_played) = false;'
+        - lvgl.widget.hide: fg_dialog
         - script.execute: settings_refresh
       widgets:
         # ---- header (y 20-60) ----------------------------------------------
@@ -766,7 +769,6 @@ lvgl:
                         bg_opa: COVER
                         shadow_width: 0
                         outline_width: 0
-                        opa: 45%                       # does nothing until step 9
                         layout:
                           type: flex
                           flex_flow: ROW
@@ -775,7 +777,7 @@ lvgl:
                           flex_align_track: CENTER
                           pad_column: 6
                         on_click:
-                          - script.execute: wifi_change_network
+                          - script.execute: {id: wifi_list_open, from: 1}
                         widgets:
                           - label: {text: "Choose", text_font: font_700_15, text_color: "${c_text_hi}"}
                           - image: {src: icon_chevron_right, image_recolor: "${c_text_hi}", image_recolor_opa: COVER}
@@ -827,7 +829,6 @@ lvgl:
                         bg_opa: COVER
                         shadow_width: 0
                         outline_width: 0
-                        opa: 45%                       # does nothing until step 9
                         layout:
                           type: flex
                           flex_flow: ROW
@@ -836,24 +837,102 @@ lvgl:
                           flex_align_track: CENTER
                           pad_column: 6
                         on_click:
-                          - script.execute: wifi_forget
+                          - lambda: |-
+                              std::string t = "Forget " + (id(wifi_ssid).empty() ? std::string("this Wi-Fi") : id(wifi_ssid)) + "?";
+                              lv_label_set_text(id(fg_title), t.c_str());
+                          - lvgl.widget.show: fg_dialog
                         widgets:
                           - label: {text: "Forget", text_font: font_700_15, text_color: "${c_text_hi}"}
                           - image: {src: icon_chevron_right, image_recolor: "${c_text_hi}", image_recolor_opa: COVER}
+
+        # ---- Forget dialog (over the page; hidden until Forget is tapped) ----
+        - obj:
+            id: fg_dialog
+            hidden: true
+            x: 0
+            y: 0
+            width: 480
+            height: 480
+            styles: st_plain
+            bg_opa: 70%
+            bg_color: 0x000000
+            scrollable: false
+            clickable: true                  # swallows taps outside the card
+            widgets:
+              - obj:
+                  align: CENTER
+                  width: 400
+                  height: SIZE_CONTENT
+                  radius: 18
+                  bg_color: ${c_row}
+                  bg_opa: COVER
+                  border_width: 0
+                  outline_width: 0
+                  shadow_width: 0
+                  pad_all: 24
+                  scrollable: false
+                  layout:
+                    type: flex
+                    flex_flow: COLUMN
+                    flex_align_main: START
+                    flex_align_cross: START
+                    flex_align_track: START
+                    pad_row: 10
+                  widgets:
+                    - label: {id: fg_title, width: 352, long_mode: WRAP, text: "Forget this Wi-Fi?", text_font: font_800_20, text_color: "${c_text_hi}"}
+                    - label:
+                        width: 352
+                        long_mode: WRAP
+                        text_line_space: 3
+                        text: "The screen will stop updating until you set up Wi-Fi again."
+                        text_font: font_500_15
+                        text_color: ${c_body}
+                    - obj:
+                        width: 352
+                        height: 58                   # 10 px more gap above the buttons
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - button:
+                              x: 0
+                              y: 10
+                              width: 170
+                              height: 48
+                              radius: 12
+                              bg_color: ${c_control}
+                              bg_opa: COVER
+                              border_width: 0
+                              outline_width: 0
+                              shadow_width: 0
+                              on_click:
+                                - lvgl.widget.hide: fg_dialog
+                              widgets:
+                                - label: {text: "Cancel", align: CENTER, text_font: font_800_15, text_color: "${c_text_hi}"}
+                          - button:
+                              x: 182
+                              y: 10
+                              width: 170
+                              height: 48
+                              radius: 12
+                              bg_color: ${c_out_ink}
+                              bg_opa: COVER
+                              border_width: 0
+                              outline_width: 0
+                              shadow_width: 0
+                              pressed:
+                                bg_color: 0xE0753D
+                              on_click:
+                                - lvgl.widget.hide: fg_dialog
+                                - script.execute: wifi_forget
+                                - lvgl.page.show: {id: setup_page, animation: NONE, time: 0ms}
+                              widgets:
+                                - label: {text: "Forget", align: CENTER, text_font: font_800_15, text_color: "${c_on_accent}"}
 
 script:
   - id: settings_open
     then:
       - lambda: 'id(settings_tab) = 0;'
       - lvgl.page.show: {id: settings_page, animation: NONE, time: 0ms}
-
-  # Step 9 hooks (the Wi-Fi tab's links are grayed out until then).
-  - id: wifi_change_network
-    then:
-      - logger.log: "settings: Change network (TODO step 9)"
-  - id: wifi_forget
-    then:
-      - logger.log: "settings: Forget this Wi-Fi (TODO step 9)"
 
   # Dogs: 10/15/20/30/45/60 min. Off-list HA values step to the nearest option.
   - id: dogs_minutes_step

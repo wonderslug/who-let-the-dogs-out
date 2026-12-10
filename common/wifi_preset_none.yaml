@@ -1,0 +1,3 @@
+# wifi_preset: "none" (default for test devices): no network in the YAML, exactly like the
+# live build, so first boot shows the setup screen and Forget really forgets.
+substitutions: {}

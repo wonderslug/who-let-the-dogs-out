@@ -1,6 +1,0 @@
-# Test devices only: join the lab network. Live devices omit this file and are
-# provisioned through the fallback AP / captive portal.
-wifi:
-  networks:
-    - ssid: !secret wifi_ssid
-      password: !secret wifi_password

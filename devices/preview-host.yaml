@@ -1,7 +1,8 @@
 # Desktop preview: the real UI in an SDL window on the Mac, no device or HA.
 #   make preview     (keys 1/2/3/0 = status, B = their_out, R = their_req, O = our_req, F = next tap fails,
 #                      C/M/T = chime interval / chime on-off / test chime, J = night on/off, D = dim now,
-#                      W/L/H = simulate Wi-Fi / secure link / HA down, P = screenshots; click the tiles)
+#                      W/L/H = simulate Wi-Fi / secure link / HA down, S = network saved on/off,
+#                      N = scans find nothing, P = screenshots; click the tiles)
 #   make shots       (writes docs/screens/*.png and exits)
 substitutions:
   env: test
@@ -9,6 +10,7 @@ substitutions:
   has_wireguard: "true"     # preview only: show all three check pills (no tunnel until step 10)
   offline_delay: "3"        # seconds; the device uses 30
   states_wait: "1"
+  ap_ssid: "DogStatus-Setup"  # as on live devices (the setup screen shows it)
 
 esphome:
   name: dog-screen-preview
@@ -32,13 +34,16 @@ packages:
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
   ui_settings: !include ../common/ui/settings.yaml
+  ui_setup: !include ../common/ui/setup.yaml
+  ui_wifi_list: !include ../common/ui/wifi_list.yaml
+  ui_wifi_password: !include ../common/ui/wifi_password.yaml
   ui_debug_night: !include ../common/ui/debug_night.yaml
   mock: !include ../common/preview_mock.yaml
 
 script:
   - id: preview_idle
     then:
-      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, W/L/H wifi/tunnel/HA down, C interval, M chime on/off, T chime, J night on/off, D dim now, P shots"
+      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, W/L/H wifi/tunnel/HA down, S network saved, N empty scans, C interval, M chime on/off, T chime, J night on/off, D dim now, P shots"
   - id: preview_auto
     then:
       - delay: 2s

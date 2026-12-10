@@ -15,8 +15,9 @@
 #   On any change: dogs_changed (main_refresh redraws).
 # At boot every layer is down, so the screen keeps the "Checking…" card until the
 # first connection, or until ${offline_delay} s pass without one.
-# TODO step 9: a device with no Wi-Fi saved shows the setup screen instead (hook in
-# connectivity_read / main_refresh when there are no credentials).
+# No Wi-Fi network saved (wifi_saved false, set by connectivity_read: common/wifi_setup.yaml
+# on devices, the mock in the preview): offline_reason stays 0 and common/ui/setup.yaml shows
+# the setup screen instead of the main page, so the offline screen never appears for it.
 # ha_fresh: false whenever api_up drops; true again when HA re-sends the dog states
 # (dogs_state.yaml) or ${states_wait} s after reconnecting. Until then main_refresh
 # shows "Checking…" instead of the stale status, and requests/alert stay off.
@@ -36,6 +37,7 @@ globals:
   - {id: offline_reason, type: int,      initial_value: "0"}   # 0 none, 1 wifi, 2 tunnel, 3 ha (after the delay)
   - {id: wifi_ssid,      type: std::string, initial_value: '""'}  # current SSID ("" when not connected)
   - {id: wifi_rssi,      type: int,      initial_value: "0"}   # dBm, 0 when not connected
+  - {id: wifi_saved,     type: bool,     initial_value: "true"}  # a network is saved (else the setup screen); read each second
   - {id: sim_present,    type: bool,     initial_value: "false"} # set by connectivity_sim.yaml (test builds)
   - {id: sim_mask,       type: int,      initial_value: "0"}   # mirror of the sim flags for the debug page: 1 wifi, 2 tunnel, 4 ha
 
@@ -65,7 +67,7 @@ script:
             id(fail_since_ms) = now;
           }
           int reason = id(offline_reason);
-          if (raw == 0) reason = 0;                                  // recovery is instant
+          if (raw == 0 || !id(wifi_saved)) reason = 0;               // recovery is instant; no network saved: setup screen
           else if (reason > 0) reason = raw;                         // already offline: follow the failing layer
           else if (now - id(fail_since_ms) >= ${offline_delay} * 1000UL) reason = raw;
 

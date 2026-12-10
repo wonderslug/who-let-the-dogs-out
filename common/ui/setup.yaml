@@ -1,0 +1,190 @@
+# =============================================================================
+# PAGE - setup ("Let's get connected"), shown instead of the main page while no
+# Wi-Fi network is saved
+# =============================================================================
+# wifi_route (every second) decides between this page and the main page:
+#   no network saved (wifi_saved false) while the main or Settings page shows -> this page
+#     (never the offline screen: connectivity_core.yaml keeps offline_reason 0 meanwhile)
+#   on this page, a network saved AND connected (a phone used the hotspot) -> main page
+# The Choose Wi-Fi / password pages and the debug pages are left alone.
+# "Set up Wi-Fi on this screen" opens Choose Wi-Fi (Back returns here).
+# Layout (setup.png): 24 px padding, 14 px gaps; tile/title y 24-68, paragraph 82-126,
+# button 140-196, divider 210-226, steps 240/276/312 (28 px, 8 px gaps), note 420-456.
+# =============================================================================
+
+lvgl:
+  pages:
+    - id: setup_page
+      bg_color: ${c_bg}
+      scrollable: false
+      on_load:
+        - script.execute: backlight_refresh    # no clock cap while no network is saved (display_power.yaml)
+      widgets:
+        - obj:
+            x: 24
+            y: 24
+            width: 44
+            height: 44
+            styles: st_plain
+            radius: 12
+            bg_opa: COVER
+            bg_color: ${c_surface}
+            scrollable: false
+            widgets:
+              - image: {src: icon_wifi, align: CENTER, image_recolor: "${c_bring_ink}", image_recolor_opa: COVER}
+        - label: {x: 80, y: 30, text: "Let's get connected", text_font: font_800_26, text_color: "${c_text_hi}"}
+        - label:
+            x: 24
+            y: 82
+            width: 432
+            long_mode: WRAP
+            text_line_space: 2           # 16/22
+            text: "This screen shows when next door's dogs are out. Connect it to your Wi-Fi to start."
+            text_font: font_500_16
+            text_color: ${c_body}
+        - button:
+            id: setup_btn
+            x: 24
+            y: 140
+            width: 432
+            height: 56
+            radius: 14
+            bg_color: ${c_bring_ink}
+            bg_opa: COVER
+            border_width: 0
+            outline_width: 0
+            shadow_width: 0
+            pad_all: 0
+            pressed:
+              bg_color: 0x5A9AE0
+            layout:
+              type: flex
+              flex_flow: ROW
+              flex_align_main: CENTER
+              flex_align_cross: CENTER
+              flex_align_track: CENTER
+              pad_column: 12
+            on_click:
+              - script.execute: {id: wifi_list_open, from: 0}
+            widgets:
+              - label: {text: "Set up Wi-Fi on this screen", text_font: font_800_18, text_color: "${c_on_bring}"}
+              - image: {src: icon_chevron_right_20, image_recolor: "${c_on_bring}", image_recolor_opa: COVER}
+        # ---- OR USE YOUR PHONE ----
+        - obj:
+            x: 24
+            y: 210
+            width: 432
+            height: 16
+            styles: st_plain
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: ROW
+              flex_align_main: START
+              flex_align_cross: CENTER
+              flex_align_track: CENTER
+              pad_column: 12
+            widgets:
+              - obj: {height: 1, flex_grow: 1, styles: st_plain, bg_opa: COVER, bg_color: "${c_control}"}
+              - label: {text: "OR USE YOUR PHONE", text_font: font_700_13, text_letter_space: 1, text_color: "${c_dim}"}
+              - obj: {height: 1, flex_grow: 1, styles: st_plain, bg_opa: COVER, bg_color: "${c_control}"}
+        # ---- three steps ----
+        - obj:
+            x: 24
+            y: 240
+            width: 432
+            height: 28
+            styles: st_plain
+            scrollable: false
+            layout: {type: flex, flex_flow: ROW, flex_align_main: START, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 4}   # 4 px = the space before the highlight
+            widgets:
+              - obj:
+                  width: 28
+                  height: 28
+                  styles: st_plain
+                  radius: 14
+                  bg_opa: COVER
+                  bg_color: ${c_surface}
+                  scrollable: false
+                  widgets:
+                    - label: {text: "1", align: CENTER, text_font: font_800_14, text_color: "${c_bring_ink}"}
+              - label: {text: "Join the Wi-Fi called", pad_left: 8, text_font: font_600_15, text_color: "${c_text_hi}"}
+              - label: {text: "${ap_ssid}", text_font: font_800_15, text_color: "${c_bring_ink}"}
+        - obj:
+            x: 24
+            y: 276
+            width: 432
+            height: 28
+            styles: st_plain
+            scrollable: false
+            layout: {type: flex, flex_flow: ROW, flex_align_main: START, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 4}   # 4 px = the space before the highlight
+            widgets:
+              - obj:
+                  width: 28
+                  height: 28
+                  styles: st_plain
+                  radius: 14
+                  bg_opa: COVER
+                  bg_color: ${c_surface}
+                  scrollable: false
+                  widgets:
+                    - label: {text: "2", align: CENTER, text_font: font_800_14, text_color: "${c_bring_ink}"}
+              - label: {text: "A setup page opens, or go to", pad_left: 8, text_font: font_600_15, text_color: "${c_text_hi}"}
+              - label: {text: "192.168.4.1", text_font: font_800_15, text_color: "${c_bring_ink}"}
+        - obj:
+            x: 24
+            y: 312
+            width: 432
+            height: 28
+            styles: st_plain
+            scrollable: false
+            layout: {type: flex, flex_flow: ROW, flex_align_main: START, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 4}   # 4 px = the space before the highlight
+            widgets:
+              - obj:
+                  width: 28
+                  height: 28
+                  styles: st_plain
+                  radius: 14
+                  bg_opa: COVER
+                  bg_color: ${c_surface}
+                  scrollable: false
+                  widgets:
+                    - label: {text: "3", align: CENTER, text_font: font_800_14, text_color: "${c_bring_ink}"}
+              - label: {text: "Pick your network and enter its password", pad_left: 8, text_font: font_600_15, text_color: "${c_text_hi}"}
+        - label:
+            x: 24
+            y: 420
+            width: 432
+            long_mode: WRAP
+            text_line_space: 2           # 13/18
+            text: "Stuck? Ask next door. They can help from their side once it's online."
+            text_font: font_600_13
+            text_color: ${c_muted}
+
+script:
+  - id: wifi_route
+    then:
+      - if:
+          condition:
+            and:
+              - lambda: 'return !id(wifi_saved) && !id(wifi_busy);'
+              - or:
+                  - lvgl.page.is_showing: main_page
+                  - lvgl.page.is_showing: settings_page
+          then:
+            - logger.log: {tag: wifi_setup, format: "no network saved: setup screen"}
+            - lvgl.page.show: {id: setup_page, animation: NONE, time: 0ms}
+      - if:
+          condition:
+            and:
+              - lambda: 'return id(wifi_saved) && id(layer_wifi);'
+              - lvgl.page.is_showing: setup_page
+          then:
+            - logger.log: {tag: wifi_setup, format: "connected: leaving the setup screen"}
+            - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+            - script.execute: {id: wake_screen, reason: "wifi connected"}
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: wifi_route

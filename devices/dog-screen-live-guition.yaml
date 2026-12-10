@@ -1,11 +1,13 @@
 # Dog screen - live environment on the Guition ESP32-S3-4848S040.
 substitutions:
   env: live
+  ap_ssid: "DogStatus-Setup"
   board: guition
 
 packages:
   board: !include ../boards/guition-4848s040.yaml
   base: !include ../common/base.yaml
+  wifi_setup: !include ../common/wifi_setup.yaml   # no SSID: set up on the screen or via the hotspot
   theme: !include ../common/theme.yaml
   ha: !include ../common/ha.yaml
   ui_core: !include ../common/ui/lvgl.yaml
@@ -18,6 +20,9 @@ packages:
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
   ui_settings: !include ../common/ui/settings.yaml
+  ui_setup: !include ../common/ui/setup.yaml
+  ui_wifi_list: !include ../common/ui/wifi_list.yaml
+  ui_wifi_password: !include ../common/ui/wifi_password.yaml
   ui_debug: !include ../common/ui/debug.yaml
   ui_debug_night: !include ../common/ui/debug_night.yaml
   ui_debug_network: !include ../common/ui/debug_network.yaml
