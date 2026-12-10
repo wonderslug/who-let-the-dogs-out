@@ -27,7 +27,8 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
     make preview    # SDL window on the Mac (brew install sdl2); keys 1/2/3/0 status, B their_out,
                     # R cycle their_req, O cycle our_req (O to 1 starts the alert), F fail next tap,
                     # W/L/H simulate Wi-Fi/secure link/HA down (3 s delay), C chime interval,
-                    # M chime on/off, N night, T test chime;
+                    # M chime on/off, T test chime, J night on/off (time offset), D dim now;
+                    # the backlight shows as a dark layer (opacity 100 - level %);
                     # the tiles are clickable (mock answers after 300 ms)
     make shots      # writes docs/screens/*.png (compare with docs/mockups/ via scripts/compare.py)
 
@@ -39,7 +40,9 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
     boards/    hardware only; each provides main_display, main_touch, backlight, chime_play (host-sdl = desktop preview)
     common/    base, ha entities/events, data layer, connectivity (offline detection; connectivity_sim
                = test-only failure simulation), settings_state (local saved settings, Settings screen), alert (request
-               chime), display_power (wake_screen), chime_visual (chime_play without a speaker), theme,
+               chime), night_mode (night_active from the schedule; night_sim = test-only time offset),
+               display_power (backlight: levels, fades, idle dimming, wake_screen), chime_visual (chime_play
+               without a speaker), theme,
                ui/ (one file per page)
     devices/   entry points: dog-screen-<env>-<board>.yaml (sets env + board)
 
@@ -63,10 +66,11 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
     scripts/test-step5.sh       # guided test of the request alert (reads the device log for chimes)
     scripts/test-step6.sh       # guided test of the "No connection" screen (simulated and real outages)
     scripts/test-step7.sh       # guided test of the Settings screen (tabs, Dogs time in HA, persistence)
+    scripts/test-step8.sh       # guided test of night mode and dimming (first touch only wakes, night wakes)
 
 ## Boards
 
 | Board | Status |
 |---|---|
-| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons, request states, request alert (visual chime) and "No connection" screen, Settings screen (sliders button) + debug page with Test and Network pages (long-press the clock) |
+| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons, request states, request alert (visual chime) and "No connection" screen, Settings screen (sliders button), night mode and idle dimming (first touch only wakes) + debug page with Night (time offset in test builds) and Network pages (long-press the clock) |
 | Waveshare ESP32-S3-Touch-LCD-4B | compile-only stub (`make build DEVICE=dog-screen-test-waveshare`): placeholder pins, chime_play TODO (ES8311 speaker) |

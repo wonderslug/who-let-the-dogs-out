@@ -1,21 +1,62 @@
 # =============================================================================
 # DISPLAY POWER - the only place that controls the backlight
 # =============================================================================
-# backlight_apply: backlight on at the configured brightness: night_brightness while
-#   night mode is active (night_active), day_brightness otherwise, never below 5 %.
-#   Runs on every settings change, so the Brightness sliders apply at once.
-# backlight_preview(percent): show a brightness while a slider is being dragged.
-# wake_screen: backlight_apply and restart the idle timer.
-# At boot the board's light restores its last level (RESTORE_DEFAULT_ON), which is
-# the last applied setting. Step 8 adds dimming and night mode on top of these scripts; nothing else should
-# switch the backlight. Needs the board's `backlight` light and settings_state.yaml.
+# Levels (percent, never below ${backlight_floor}):
+#   active_level  night_brightness while night_active, else day_brightness
+#   idle_level    max(floor, round(active_level x 0.25)), shown while screen_dimmed
+# Every change fades over ${backlight_fade_ms} ms (light transition).
+#
+# Dimming: LVGL's own idle tracking (lvgl on_idle). Its timeout is the Dim after
+# setting, read on every check, so a change applies without a reboot (Never = no
+# timeout). Touches reset LVGL's inactivity time; wake_screen resets it too
+# (lv_display_trigger_activity), so every wake restarts the countdown.
+#
+# First touch only wakes: while screen_dimmed a transparent full-screen object on
+# LVGL's top layer catches every touch. Its press runs wake_screen("touch"); the
+# object stays until that finger lifts (so the release cannot click a button
+# underneath), then hides. Nothing else receives that tap.
+#
+# Scripts:
+#   wake_screen(reason)   fade to active_level, restart the idle timer, drop the overlay
+#   screen_dim            fade to idle_level, screen_dimmed, show the overlay
+#   backlight_refresh     fade to the level for the current state (night/day, dimmed)
+#   backlight_preview(p)  a slider is being dragged: show p now, keep the screen awake
+# What wakes the screen (callers): a touch (overlay), a request alert starting if
+# wake_on_request (alert.yaml), a change of status_code / their_req / our_req by day
+# (below), a brightness slider (backlight_preview). The offline screen does not.
+# Night transitions (night_mode.yaml night_changed) fade to the new level, keeping
+# the dimmed state. Until night_ready (time synced after boot) the level is capped at
+# the dimmer of the two brightness settings, so a reboot at night is never bright.
+# At boot the board's light restores its last level until the first refresh (~1 s).
+# Needs the board's `backlight` light, lvgl (main_lvgl), settings_state.yaml,
+# night_mode.yaml and the data layer globals (dogs_globals.yaml).
 # =============================================================================
 
 substitutions:
-  backlight_floor: "5"      # percent; the screen can never be turned fully dark
+  backlight_floor: "5"        # percent; the screen can never be turned fully dark
+  backlight_fade_ms: "400"
+  bl_active_level: 'std::max(${backlight_floor}, id(night_active) ? id(night_brightness) : id(day_brightness))'
+  bl_idle_level: 'std::max(${backlight_floor}, (int) lroundf((${bl_active_level}) * 0.25f))'
 
 globals:
-  - {id: idle_since_ms, type: uint32_t, initial_value: "0"}   # millis() of the last wake
+  - {id: screen_dimmed,   type: bool,     initial_value: "false"}
+  - {id: backlight_level, type: int,      initial_value: "-1"}    # last level asked for (%), -1 = none yet
+  - {id: last_touch_ms,   type: uint32_t, initial_value: "0"}     # millis() of the last touch, 0 = none
+  - {id: wake_overlay,    type: lv_obj_t *, initial_value: "nullptr"}
+  - {id: wake_overlay_held, type: bool,   initial_value: "false"}   # a finger is on the overlay
+  - {id: wake_seen_status, type: int, initial_value: "-1"}        # last status/requests seen (day wakes)
+  - {id: wake_seen_their,  type: int, initial_value: "-1"}
+  - {id: wake_seen_our,    type: int, initial_value: "-1"}
+
+lvgl:
+  on_idle:
+    - timeout: !lambda 'return ${dim_after_s} > 0 ? (uint32_t) ${dim_after_s} * 1000 : UINT32_MAX;'
+      then:
+        - if:
+            condition:
+              lambda: 'return ${dim_after_s} > 0 && !id(screen_dimmed);'
+            then:
+              - script.execute: screen_dim
 
 script:
   - id: backlight_set
@@ -24,31 +65,109 @@ script:
     then:
       - lambda: |-
           const int p = std::max(${backlight_floor}, std::min(100, percent));
+          id(backlight_level) = p;
           auto call = id(backlight).turn_on();
-          if (id(backlight).get_traits().supports_color_capability(light::ColorCapability::BRIGHTNESS))
+          if (id(backlight).get_traits().supports_color_capability(light::ColorCapability::BRIGHTNESS)) {
             call.set_brightness(p / 100.0f);
+            call.set_transition_length(${backlight_fade_ms});
+          }
           call.perform();
 
-  - id: backlight_apply
+  - id: backlight_refresh
     then:
-      - script.execute:
-          id: backlight_set
-          percent: !lambda 'return id(night_active) ? id(night_brightness) : id(day_brightness);'
+      - lambda: |-
+          int p = id(screen_dimmed) ? ${bl_idle_level} : ${bl_active_level};
+          if (!id(night_ready))         // time not known yet: never brighter than the night setting
+            p = std::min(p, std::max(${backlight_floor}, std::min(id(day_brightness), id(night_brightness))));
+          if (p != id(backlight_level)) {
+            ESP_LOGD("backlight", "-> %d%% (%s%s%s)", p, id(night_active) ? "night" : "day",
+                     id(screen_dimmed) ? ", dimmed" : "", id(night_ready) ? "" : ", time unknown");
+            id(backlight_set).execute(p);
+          }
 
   - id: backlight_preview
     parameters:
       percent: int
     then:
+      - lambda: 'lv_display_trigger_activity(id(main_lvgl)->get_disp());'   # dragging counts as activity
       - script.execute:
           id: backlight_set
           percent: !lambda 'return percent;'
 
   - id: wake_screen
+    parameters:
+      reason: string
     then:
-      - lambda: 'id(idle_since_ms) = millis();'
-      - script.execute: backlight_apply
-      - logger.log: "wake_screen"
+      - lambda: |-
+          lv_display_trigger_activity(id(main_lvgl)->get_disp());   // restart the idle countdown
+          const bool was = id(screen_dimmed);
+          id(screen_dimmed) = false;
+          // A finger still on the overlay keeps it until it lifts (the release must not
+          // reach a button); otherwise drop it now.
+          if (id(wake_overlay) != nullptr && !id(wake_overlay_held))
+            lv_obj_set_hidden(id(wake_overlay), true);
+          ESP_LOGI("backlight", "wake_screen: %s%s", reason.c_str(), was ? " (was dimmed)" : "");
+      - script.execute: backlight_refresh
 
+  - id: screen_dim
+    then:
+      - lambda: |-
+          if (id(wake_overlay) == nullptr) {
+            lv_obj_t *o = lv_obj_create(lv_layer_top());
+            lv_obj_remove_style_all(o);                   // fully transparent
+            lv_obj_set_size(o, LV_PCT(100), LV_PCT(100));
+            lv_obj_set_clickable(o, true);
+            lv_obj_set_press_lock(o, true);
+            lv_obj_set_scrollable(o, false);
+            lv_obj_set_gesture_bubble(o, false);
+            lv_obj_add_event_cb(o, [](lv_event_t *e) {
+              const lv_event_code_t code = lv_event_get_code(e);
+              if (code == LV_EVENT_PRESSED) {
+                id(wake_overlay_held) = true;
+                if (id(screen_dimmed)) id(wake_screen).execute(std::string("touch"));
+              } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+                id(wake_overlay_held) = false;
+                if (!id(screen_dimmed)) lv_obj_set_hidden(id(wake_overlay), true);
+              }
+            }, LV_EVENT_ALL, nullptr);
+            id(wake_overlay) = o;
+          }
+          lv_obj_set_hidden(id(wake_overlay), false);
+          lv_obj_move_foreground(id(wake_overlay));
+          if (!id(screen_dimmed)) ESP_LOGI("backlight", "dim (no touches for %s)", ${dim_after_label});
+          id(screen_dimmed) = true;
+      - script.execute: backlight_refresh
+
+  # Settings changed (sliders released, steppers, toggles): new levels, and Dim after
+  # Never wakes a dimmed screen.
   - id: !extend settings_changed
     then:
-      - script.execute: backlight_apply
+      - if:
+          condition:
+            lambda: 'return id(screen_dimmed) && ${dim_after_s} == 0;'
+          then:
+            - script.execute: {id: wake_screen, reason: "dim after: never"}
+          else:
+            - script.execute: backlight_refresh
+
+  - id: !extend night_changed
+    then:
+      - script.execute: backlight_refresh
+
+  # By day a new status or request wakes the screen; at night only a request alert does.
+  - id: !extend dogs_changed
+    then:
+      - lambda: |-
+          const bool news = id(status_code) != id(wake_seen_status) || id(their_req) != id(wake_seen_their) ||
+                            id(our_req) != id(wake_seen_our);
+          const bool first = id(wake_seen_status) < 0;
+          id(wake_seen_status) = id(status_code);
+          id(wake_seen_their) = id(their_req);
+          id(wake_seen_our) = id(our_req);
+          if (news && !first && !id(night_active))
+            id(wake_screen).execute(std::string("news by day"));
+
+touchscreen:
+  - id: !extend main_touch
+    on_touch:
+      - lambda: 'id(last_touch_ms) = millis();'

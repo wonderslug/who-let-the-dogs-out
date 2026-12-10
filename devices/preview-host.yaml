@@ -1,6 +1,6 @@
 # Desktop preview: the real UI in an SDL window on the Mac, no device or HA.
 #   make preview     (keys 1/2/3/0 = status, B = their_out, R = their_req, O = our_req, F = next tap fails,
-#                      C/M/N/T = chime interval / chime on-off / night / test chime,
+#                      C/M/T = chime interval / chime on-off / test chime, J = night on/off, D = dim now,
 #                      W/L/H = simulate Wi-Fi / secure link / HA down, P = screenshots; click the tiles)
 #   make shots       (writes docs/screens/*.png and exits)
 substitutions:
@@ -26,17 +26,19 @@ packages:
   theme: !include ../common/theme.yaml
   ui_core: !include ../common/ui/lvgl.yaml
   settings: !include ../common/settings_state.yaml
+  night_mode: !include ../common/night_mode.yaml
   display_power: !include ../common/display_power.yaml
   alert: !include ../common/alert.yaml
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
   ui_settings: !include ../common/ui/settings.yaml
+  ui_debug_night: !include ../common/ui/debug_night.yaml
   mock: !include ../common/preview_mock.yaml
 
 script:
   - id: preview_idle
     then:
-      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, W/L/H wifi/tunnel/HA down, C interval, M chime on/off, N night, T chime, P shots"
+      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, W/L/H wifi/tunnel/HA down, C interval, M chime on/off, T chime, J night on/off, D dim now, P shots"
   - id: preview_auto
     then:
       - delay: 2s

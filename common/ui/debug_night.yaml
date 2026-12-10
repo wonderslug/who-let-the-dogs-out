@@ -1,0 +1,68 @@
+# =============================================================================
+# PAGE - debug night (night mode and dimming state)
+# =============================================================================
+# Opened from the debug page's "Night" button. Read-only: night_active and the
+# window (common/night_mode.yaml), the clock it uses, active/idle level, the
+# backlight now and its target, screen_dimmed, time since the last touch and
+# LVGL's idle time (common/display_power.yaml). Refreshed every second.
+# Test builds add the time offset row (common/night_sim.yaml extends this page and
+# dbg_night_refresh); live builds have none of it.
+# =============================================================================
+
+lvgl:
+  pages:
+    - id: debug_night_page
+      bg_color: ${c_bg}
+      on_load:
+        - script.execute: dbg_night_refresh
+      widgets:
+        - label: {id: dbgnt_active, x: 16, y: 16,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgnt_window, x: 16, y: 44,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgnt_clock,  x: 16, y: 72,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgnt_levels, x: 16, y: 112, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgnt_bl,     x: 16, y: 140, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgnt_dimmed, x: 16, y: 168, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgnt_touch,  x: 16, y: 196, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {id: dbgnt_idle,   x: 16, y: 224, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_muted}"}
+        - button:
+            x: 360
+            y: 432
+            width: 104
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+
+script:
+  - id: dbg_night_refresh
+    then:
+      - lambda: |-
+          lv_label_set_text_fmt(id(dbgnt_active), "night_active: %s%s", id(night_active) ? "YES" : "no",
+                                id(night_ready) ? "" : "  (time not known yet)");
+          lv_label_set_text_fmt(id(dbgnt_window), "window: %s - %s  (night mode %s)",
+                                ${night_start_label}, ${night_end_label}, id(night_enabled) ? "on" : "off");
+          const int m = id(night_clock_min);
+          if (m < 0) lv_label_set_text(id(dbgnt_clock), "night clock: not synced");
+          else lv_label_set_text_fmt(id(dbgnt_clock), "night clock: %02d:%02d", m / 60, m % 60);
+          lv_label_set_text_fmt(id(dbgnt_levels), "active_level: %d%%   idle_level: %d%%", ${bl_active_level}, ${bl_idle_level});
+          auto &cv = id(backlight).current_values;
+          const int now = cv.is_on() ? (int) lroundf(cv.get_brightness() * 100) : 0;
+          lv_label_set_text_fmt(id(dbgnt_bl), "backlight: %d%%  (target %d%%)", now, id(backlight_level));
+          lv_label_set_text_fmt(id(dbgnt_dimmed), "screen_dimmed: %s", id(screen_dimmed) ? "YES" : "no");
+          if (id(last_touch_ms) == 0) lv_label_set_text(id(dbgnt_touch), "last touch: none since boot");
+          else lv_label_set_text_fmt(id(dbgnt_touch), "last touch: %u s ago", (unsigned) ((millis() - id(last_touch_ms)) / 1000));
+          lv_label_set_text_fmt(id(dbgnt_idle), "LVGL idle: %u s   dim after: %s",
+                                (unsigned) (lv_display_get_inactive_time(id(main_lvgl)->get_disp()) / 1000), ${dim_after_label});
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lvgl.page.is_showing: debug_night_page
+          then:
+            - script.execute: dbg_night_refresh

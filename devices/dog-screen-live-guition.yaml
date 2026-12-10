@@ -12,11 +12,12 @@ packages:
   state: !include ../common/dogs_state.yaml
   connectivity: !include ../common/connectivity.yaml
   settings: !include ../common/settings_state.yaml
+  night_mode: !include ../common/night_mode.yaml
   display_power: !include ../common/display_power.yaml
   alert: !include ../common/alert.yaml
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
   ui_settings: !include ../common/ui/settings.yaml
   ui_debug: !include ../common/ui/debug.yaml
-  ui_debug_test: !include ../common/ui/debug_test.yaml
+  ui_debug_night: !include ../common/ui/debug_night.yaml
   ui_debug_network: !include ../common/ui/debug_network.yaml

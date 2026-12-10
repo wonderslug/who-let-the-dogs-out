@@ -1,0 +1,95 @@
+# =============================================================================
+# NIGHT MODE - night_active from the night schedule (Settings > Night)
+# =============================================================================
+# night_active = night_enabled AND the local time is inside [start, end). The window
+# may cross midnight (start > end: 10 PM - 6 AM); start == end is an empty window.
+# The clock is the device's local time (ha_time, else sntp_time: HA's time zone).
+# Until the time has synced night_active stays false.
+#
+# night_update recalculates it: every 30 s, every second until the first valid time,
+# on each time sync and at the start of settings_changed (settings_state.yaml), so a
+# schedule change applies at once. When night_active flips (or night_ready first
+# becomes true) it runs the `night_changed` hook (display_power.yaml fades the
+# backlight, alert.yaml re-checks the chime muting; hook in with `- id: !extend
+# night_changed`).
+#
+# night_ready: the time has synced once, or ${night_wait} s passed without it. Until
+# then display_power.yaml keeps the backlight at the dimmer of the two brightness
+# settings, so a reboot at night never lights the screen at day brightness.
+#
+# night_read_clock sets night_clock_min (minute of the day, -1 = not synced). Test
+# builds shift it with the debug time offset (common/night_sim.yaml extends it);
+# nothing else in this file knows about that.
+# Needs settings_state.yaml and the ha_time / sntp_time ids.
+# =============================================================================
+
+substitutions:
+  night_wait: "60"          # seconds after boot before giving up on the time (then day)
+
+globals:
+  - {id: night_clock_min, type: int,  initial_value: "-1"}     # local minute of the day for the window, -1 = not synced
+  - {id: night_ready,     type: bool, initial_value: "false"}  # time synced once (or night_wait passed)
+  - {id: night_started,   type: bool, initial_value: "false"}  # night_update has run once
+
+script:
+  - id: night_read_clock
+    then:
+      - lambda: |-
+          auto t = id(ha_time).now();
+          if (!t.is_valid()) t = id(sntp_time).now();
+          id(night_clock_min) = t.is_valid() ? t.hour * 60 + t.minute : -1;
+
+  - id: night_update
+    then:
+      - script.execute: night_read_clock
+      - lambda: |-
+          const int now = id(night_clock_min);
+          const int start = ${night_start_h} * 60, end = ${night_end_h} * 60;
+          bool in = false;
+          if (now >= 0 && id(night_enabled) && start != end)
+            in = start < end ? (now >= start && now < end)       // same-day window
+                             : (now >= start || now < end);      // crosses midnight
+          const bool ready = now >= 0 || millis() >= ${night_wait} * 1000UL;
+          const bool first = !id(night_started);
+          bool changed = first;
+          id(night_started) = true;
+          if (ready && !id(night_ready)) {
+            id(night_ready) = true;
+            changed = true;
+            ESP_LOGI("night", "ready (%s)", now >= 0 ? "time synced" : "no time after ${night_wait} s: day");
+          }
+          if (in != id(night_active)) {
+            id(night_active) = in;
+            changed = true;
+            ESP_LOGI("night", "night_active -> %d (clock %02d:%02d, window %s - %s, enabled %d)",
+                     in, now / 60, now % 60, ${night_start_label}, ${night_end_label}, id(night_enabled));
+          }
+          if (changed) id(night_changed).execute();
+
+  # Hook: night_active or night_ready changed (also runs once at boot).
+  - id: night_changed
+    then:
+      - logger.log:
+          format: "night_changed: night_active=%d ready=%d"
+          args: ['id(night_active)', 'id(night_ready)']
+
+time:
+  - id: !extend ha_time
+    on_time_sync:
+      - script.execute: night_update
+  - id: !extend sntp_time
+    on_time_sync:
+      - script.execute: night_update
+
+interval:
+  - interval: 30s
+    then:
+      - script.execute: night_update
+  # Boot: first run after ~1 s, then every second until the time is known.
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(night_ready);'
+          then:
+            - script.execute: night_update

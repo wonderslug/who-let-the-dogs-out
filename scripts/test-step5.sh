@@ -4,7 +4,8 @@
 # You tap and look at the screen; this script drives the test helpers, asks HA (scripts/ha) what
 # happened and reads the device log (esphome logs, in the background) to count and time the
 # "chime" lines. Settings are changed on the device: the sliders button (top right) opens
-# Settings (step 7); Night active is on the debug page (long-press the clock) > Test. Needs the Guition test device (dogs_test_*, dog-screen-test.local).
+# Settings (step 7); night mode is forced with the time offset on the debug page (long-press the
+# clock) > Night: Night / Day (step 8, test builds). Needs the Guition test device (dogs_test_*, dog-screen-test.local).
 # While it runs, the Your-dogs timer is set to 10 min (2 min for check 5); restored at the end.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -91,7 +92,7 @@ start_log
 
 say "0. Defaults"
 echo "   Settings (sliders button). Expected: Alerts > Request chime on, Repeat every 1 min;"
-echo "   Night > Chime at night off; Screen > Wake on request on; debug page > Test > Night active off."
+echo "   Night > Chime at night off; Screen > Wake on request on; debug page > Night: tap Day (night_active no)."
 echo "   Change anything that differs, then go back to the main screen."
 pause "Done?"
 
@@ -159,7 +160,7 @@ check_screen "Blue 'Bring yours in?' card, but no pill (clock shown) and no flas
 "$HA" select "$OUR" none >/dev/null
 
 say "8. Night mode"
-pause "Settings: Alerts > Request chime on, Night > Chime at night off; debug page > Test > Night active on; then back to the main screen"
+pause "Settings: Alerts > Request chime on, Night > Chime at night off; debug page > Night: tap Night (night_active YES); then back to the main screen"
 out_and_ask
 since_ask 10
 expect_chimes "$M" 0 "night, night chime off"
@@ -171,7 +172,7 @@ expect_chimes "$M" 1 "night chime turned on"
 check_screen "Pill 'Chiming · once' back, and the card flashed?"
 
 say "9. Reboot during the request"
-echo "   Settings now: Chime on, Every once, Night chime on, Night active on (not saved)."
+echo "   Settings now: Chime on, Every once, Night chime on, night by the time offset (saved)."
 echo "   A fresh request now (HA clears it after 2 min, so reboot right away)."
 out_and_ask
 echo "   Unplug the screen, wait 5 s and plug it back in. Watch it boot: once HA has"
@@ -180,7 +181,7 @@ pause "Plugged back in and the main screen is up?"
 start_log
 [ "$(state "$OUR")" = asked ] && pass "$OUR still asked" || fail "$OUR is $(state "$OUR")"
 check_screen "After boot: blue card, pill 'Chiming · once', and the card flashed (one chime)?"
-check_screen "Settings: Request chime on, Repeat every Once, Chime at night on; debug > Test: Night active OFF (not saved)?"
+check_screen "Settings: Request chime on, Repeat every Once, Chime at night on; debug > Night: night_active YES (offset kept)? Then tap Reset there."
 
 echo; [ $FAILS -eq 0 ] && echo "ALL CHECKS PASSED" || echo "$FAILS check(s) FAILED"
 exit $FAILS

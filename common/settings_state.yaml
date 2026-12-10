@@ -2,12 +2,12 @@
 # LOCAL SETTINGS - saved on the device (restore_value), survive reboots
 # =============================================================================
 # Not from Home Assistant: the neighbor sets these on the Settings screen
-# (common/ui/settings.yaml). night_active is the exception: step 8 sets it from the
-# night schedule (debug page > Test toggles it until then).
+# (common/ui/settings.yaml). night_active is the exception: common/night_mode.yaml
+# calculates it from the night schedule and the clock (not saved).
 #
 # Change a setting, then run `settings_changed` (or use the setter scripts
 # below): it notifies the UI/alert/backlight (hook in with `- id: !extend
-# settings_changed`) and flushes the values to flash after 2 s, so a power cut soon
+# settings_changed`; it recalculates night_active first) and flushes the values to flash after 2 s, so a power cut soon
 # after a change does not lose it. (ESPHome's own preferences flash_write_interval
 # is left at its default, 1 min; the explicit sync makes it irrelevant here.)
 #
@@ -44,12 +44,13 @@ globals:
   - {id: day_brightness,  type: int,  restore_value: true, initial_value: "80"}    # 0-100 (backlight floor 5)
   - {id: night_brightness, type: int, restore_value: true, initial_value: "15"}    # 0-100 (backlight floor 5)
   - {id: dim_after_idx,   type: int,  restore_value: true, initial_value: "1"}     # 30 s, 1 min, 2 min, 5 min, never
-  - {id: night_active,    type: bool, initial_value: "false"}   # NOT saved; step 8 sets it from the night schedule
+  - {id: night_active,    type: bool, initial_value: "false"}   # NOT saved; night_mode.yaml sets it from the schedule
 
 script:
   # Hook: something in the settings changed.
   - id: settings_changed
     then:
+      - script.execute: night_update     # a schedule change applies at once (night_mode.yaml)
       - logger.log:
           format: "settings: chime=%d every=%s volume=%d night=%d %s-%s night_chime=%d day=%d nightbr=%d dim=%s wake=%d night_active=%d"
           args: ['id(chime_enabled)', '${chime_every_label}', 'id(chime_volume)', 'id(night_enabled)', '${night_start_label}', '${night_end_label}', 'id(night_chime)', 'id(day_brightness)', 'id(night_brightness)', '${dim_after_label}', 'id(wake_on_request)', 'id(night_active)']
@@ -103,19 +104,17 @@ script:
           bool *p = name == "chime_enabled" ? &id(chime_enabled)
                   : name == "night_enabled" ? &id(night_enabled)
                   : name == "night_chime" ? &id(night_chime)
-                  : name == "wake_on_request" ? &id(wake_on_request)
-                  : name == "night_active" ? &id(night_active) : nullptr;
+                  : name == "wake_on_request" ? &id(wake_on_request) : nullptr;
           if (p) *p = value; else ESP_LOGW("settings", "unknown toggle %s", name.c_str());
       - script.execute: settings_changed
   - id: settings_toggle
     parameters:
-      name: string        # chime_enabled | night_enabled | night_chime | wake_on_request | night_active
+      name: string        # chime_enabled | night_enabled | night_chime | wake_on_request
     then:
       - lambda: |-
           if (name == "chime_enabled") id(chime_enabled) = !id(chime_enabled);
           else if (name == "night_enabled") id(night_enabled) = !id(night_enabled);
           else if (name == "night_chime") id(night_chime) = !id(night_chime);
           else if (name == "wake_on_request") id(wake_on_request) = !id(wake_on_request);
-          else if (name == "night_active") id(night_active) = !id(night_active);
           else ESP_LOGW("settings", "unknown setting %s", name.c_str());
       - script.execute: settings_changed

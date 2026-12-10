@@ -8,7 +8,8 @@ ESPHome project; see README.md. Conventions:
   `backlight`, script `chime_play`. UI (`common/ui/`) uses only those ids; board-only features are
   substitutions such as `has_speaker`. Boards without a speaker include `common/chime_visual.yaml`
   as their `chime_play`.
-- Only `wake_screen` (`common/display_power.yaml`) controls the backlight.
+- Only `common/display_power.yaml` controls the backlight; other files call `wake_screen(reason)`
+  (or `backlight_preview` for sliders). `night_active` comes from `common/night_mode.yaml`.
 - `api_up` / `offline_reason` come from `common/connectivity_core.yaml`. Test-only code (failure
   simulation) goes in files that only `dog-screen-test-*` devices include, never in live builds.
 - Every HA entity is `dogs_${env}_*`; events are `esphome.dogs_${env}_*` via `homeassistant.event`

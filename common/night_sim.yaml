@@ -1,0 +1,119 @@
+# =============================================================================
+# NIGHT SIMULATION - test builds only (devices/dog-screen-test-*.yaml, preview)
+# =============================================================================
+# sim_time_offset_min shifts the clock used for night_active (and nothing else: the
+# header clock, timers and request times keep the real time), so night mode can be
+# tested at any time of day. Saved (restore_value), so a reboot "at night" can be
+# tested too: Reset puts it back to 0.
+# Adds the offset row to the debug night page (common/ui/debug_night.yaml):
+#   -60 / +60 min, Reset, and Night/Day (jump just inside / outside the window).
+# The live device files do not include this file, so none of it is in a live build.
+# Needs night_mode.yaml and debug_night.yaml.
+# =============================================================================
+
+globals:
+  - {id: sim_time_offset_min, type: int, restore_value: true, initial_value: "0"}
+
+script:
+  - id: !extend night_read_clock
+    then:
+      - lambda: |-
+          if (id(night_clock_min) >= 0 && id(sim_time_offset_min) != 0)
+            id(night_clock_min) = ((id(night_clock_min) + id(sim_time_offset_min)) % 1440 + 1440) % 1440;
+
+  # delta 0 = reset.
+  - id: sim_time_offset_step
+    parameters:
+      delta: int
+    then:
+      - lambda: |-
+          id(sim_time_offset_min) = delta == 0 ? 0 : (id(sim_time_offset_min) + delta) % 1440;
+          ESP_LOGW("sim", "night clock offset %+d min", id(sim_time_offset_min));
+      - script.execute: settings_save      # flush to flash (survives a reboot)
+      - script.execute: night_update
+      - script.execute: dbg_night_refresh
+
+  # Pick the offset that puts the night clock 30 min into the window (night) or at
+  # noon (day), whatever the real time is.
+  - id: sim_night_set
+    parameters:
+      night: bool
+    then:
+      - lambda: |-
+          auto t = id(ha_time).now();
+          if (!t.is_valid()) t = id(sntp_time).now();
+          if (!t.is_valid()) { ESP_LOGW("sim", "no time yet: cannot move into/out of the night window"); return; }
+          if (night && !id(night_enabled)) ESP_LOGW("sim", "night mode is off in Settings: night_active stays false");
+          const int real = t.hour * 60 + t.minute;
+          const int target = night ? ${night_start_h} * 60 + 30 : 12 * 60;
+          int off = ((target - real) % 1440 + 1440) % 1440;
+          if (off > 720) off -= 1440;                 // shortest way round
+          id(sim_time_offset_min) = off;
+          ESP_LOGW("sim", "night clock offset %+d min (%s)", off, night ? "night" : "day");
+      - script.execute: settings_save
+      - script.execute: night_update
+      - script.execute: dbg_night_refresh
+
+  - id: sim_night_toggle
+    then:
+      - script.execute: {id: sim_night_set, night: !lambda 'return !id(night_active);'}
+
+  - id: !extend dbg_night_refresh
+    then:
+      - lambda: |-
+          lv_label_set_text_fmt(id(dbgnt_sim), "Time offset (test): %+d min", id(sim_time_offset_min));
+          lv_label_set_text(id(dbgnt_sim_toggle), id(night_active) ? "Day" : "Night");
+
+lvgl:
+  pages:
+    - id: !extend debug_night_page
+      widgets:
+        - label: {id: dbgnt_sim, x: 16, y: 268, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_warn}"}
+        - button:
+            x: 16
+            y: 300
+            width: 104
+            height: 52
+            radius: 12
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - script.execute: {id: sim_time_offset_step, delta: -60}
+            widgets:
+              - label: {text: "-60", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 130
+            y: 300
+            width: 104
+            height: 52
+            radius: 12
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - script.execute: {id: sim_time_offset_step, delta: 60}
+            widgets:
+              - label: {text: "+60", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 244
+            y: 300
+            width: 104
+            height: 52
+            radius: 12
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - script.execute: {id: sim_time_offset_step, delta: 0}
+            widgets:
+              - label: {text: "Reset", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 358
+            y: 300
+            width: 106
+            height: 52
+            radius: 12
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - script.execute: sim_night_toggle
+            widgets:
+              - label: {id: dbgnt_sim_toggle, text: "Night", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}

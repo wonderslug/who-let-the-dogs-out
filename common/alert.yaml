@@ -14,7 +14,7 @@
 # The only board call is chime_play (each board provides it; see CLAUDE.md).
 # The pill (hdr_pill in main.yaml) replaces the header clock while chiming.
 # Needs: data layer (our_req, their_out, api_up, dogs_changed), settings_state.yaml,
-# display_power.yaml (wake_screen), main.yaml (hdr_clock, hdr_pill, hdr_pill_text).
+# night_mode.yaml (night_changed), display_power.yaml (wake_screen), main.yaml (hdr_clock, hdr_pill, hdr_pill_text).
 # =============================================================================
 
 globals:
@@ -34,7 +34,7 @@ script:
           if (want && !id(alert_on)) {
             id(alert_on) = true;
             ESP_LOGI("alert", "start: every %s%s", ${chime_every_label}, muted ? " (muted)" : "");
-            if (id(wake_on_request)) id(wake_screen).execute();
+            if (id(wake_on_request)) id(wake_screen).execute(std::string("request alert"));   // day or night, muted or not
             id(alert_show_main).execute();     // leave Settings/debug pages for the request card
             id(alert_loop).execute();
           } else if (!want && id(alert_on)) {
@@ -97,5 +97,8 @@ script:
     then:
       - script.execute: alert_check
   - id: !extend settings_changed
+    then:
+      - script.execute: alert_check
+  - id: !extend night_changed          # night mode mutes/unmutes the chime
     then:
       - script.execute: alert_check

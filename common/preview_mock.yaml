@@ -10,20 +10,23 @@
 #   R cycle their_req 0 -> 1 -> 2 -> 0 (their request to us; times stamped)
 #   O cycle our_req 0 -> 1 -> 2 -> 0 (our request to them; going to 1 sets their_out
 #     and starts the alert)
-#   C cycle the chime interval   M toggle chime_enabled   N toggle night_active
-#   T play the chime once
+#   C cycle the chime interval   M toggle chime_enabled   T play the chime once
+#   J toggle night_active (moves the night clock just inside/outside the window via
+#     the night_sim.yaml offset)   D dim the screen now (as after Dim after)
 #   P run the screenshot sequence (also done by `make shots`)
 # Taps are answered like HA would: Ask -> their_req 1 after 300 ms; On it -> our_req 2
 # after 300 ms; Your dogs flips their_out after 300 ms (out_ends_at = now + 120, and
 # flips back when it ends; back in also clears our_req). Status 1 clears their_req.
 # Provides the data layer globals, both time ids, the connectivity layers (all up
-# unless simulated) and a stub debug_page.
+# unless simulated) and a stub debug_page (its Night button opens the real
+# debug night page with the time offset).
 # =============================================================================
 
 packages:
   globals: !include dogs_globals.yaml
   connectivity: !include connectivity_core.yaml
   connectivity_sim: !include connectivity_sim.yaml
+  night_sim: !include night_sim.yaml
 
 time:
   - {platform: host, id: ha_time}
@@ -114,10 +117,10 @@ script:
     then:
       - lambda: |-
           id(chime_enabled) = true;  id(chime_every_idx) = 2;  id(chime_volume) = 70;
-          id(night_chime) = false;   id(wake_on_request) = true; id(night_active) = false;
+          id(night_chime) = false;   id(wake_on_request) = true;
           id(night_enabled) = true;  id(night_start_idx) = 2;  id(night_end_idx) = 1;
           id(day_brightness) = 80;   id(night_brightness) = 15; id(dim_after_idx) = 1;
-          id(back_in_min) = 15;
+          id(back_in_min) = 15;      id(sim_time_offset_min) = 0;
 
   # Settings screenshots: open a tab, shoot.
   - id: mock_settings_shot
@@ -211,6 +214,7 @@ script:
   - id: preview_shots
     then:
       - script.execute: mock_settings_defaults
+      - script.execute: {id: sim_night_set, night: false}    # day, whatever the time (chime not muted)
       - script.execute: {id: mock_shot, status: 1, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-inside.bmp"}
       - script.wait: mock_shot
       - delay: 300ms
@@ -285,7 +289,8 @@ binary_sensor:
   - {platform: sdl, id: key_h, key: SDLK_h, internal: true, on_press: [{script.execute: {id: sim_toggle, name: ha}}]}
   - {platform: sdl, id: key_c, key: SDLK_c, internal: true, on_press: [{script.execute: settings_cycle_interval}]}
   - {platform: sdl, id: key_m, key: SDLK_m, internal: true, on_press: [{script.execute: {id: settings_toggle, name: chime_enabled}}]}
-  - {platform: sdl, id: key_n, key: SDLK_n, internal: true, on_press: [{script.execute: {id: settings_toggle, name: night_active}}]}
+  - {platform: sdl, id: key_j, key: SDLK_j, internal: true, on_press: [{script.execute: sim_night_toggle}]}
+  - {platform: sdl, id: key_d, key: SDLK_d, internal: true, on_press: [{script.execute: screen_dim}]}
   - {platform: sdl, id: key_test_chime, key: SDLK_t, internal: true, on_press: [{script.execute: chime_play}]}
   - platform: sdl
     id: key_r
@@ -316,6 +321,18 @@ lvgl:
       bg_color: ${c_bg}
       widgets:
         - label: {text: "debug page (device only)", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 16
+            y: 432
+            width: 120
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: debug_night_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Night", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
         - button:
             x: 360
             y: 432

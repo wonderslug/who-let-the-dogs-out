@@ -4,7 +4,7 @@
 # Not hardware: lets the UI run in a window on the Mac. Provides the standard
 # ids (main_display, main_touch, backlight, chime_play) so common/ui/ works as-is.
 # chime_play is the visual chime, as on the Guition.
-# Mouse clicks act as touch.
+# Mouse clicks act as touch. The backlight is a dark layer over the window.
 # =============================================================================
 
 substitutions:
@@ -28,18 +28,33 @@ touchscreen:
   - platform: sdl
     id: main_touch
 
+# Backlight: a dimmable light whose level is drawn as a black layer over the window
+# with opacity (100 - level) %, so dimming and fades are visible. Not drawn while
+# taking screenshots (PREVIEW_SHOTS) so docs/screens/ show the UI as designed.
 light:
-  - platform: binary
+  - platform: monochromatic
     id: backlight
     name: Backlight
     output: backlight_out
+    default_transition_length: 0s
+    gamma_correct: 1.0
 
 output:
   - platform: template
     id: backlight_out
-    type: binary
+    type: float
     write_action:
-      - logger.log: "backlight (preview: no-op)"
+      - lambda: |-
+          static lv_obj_t *shade = nullptr;
+          if (getenv("PREVIEW_SHOTS") != nullptr || !lv_is_initialized() || lv_display_get_default() == nullptr) return;
+          if (shade == nullptr) {
+            shade = lv_obj_create(lv_layer_sys());
+            lv_obj_remove_style_all(shade);
+            lv_obj_set_size(shade, LV_PCT(100), LV_PCT(100));
+            lv_obj_set_style_bg_color(shade, lv_color_black(), 0);
+            lv_obj_set_clickable(shade, false);
+          }
+          lv_obj_set_style_bg_opa(shade, (lv_opa_t) lroundf((1.0f - state) * 255), 0);
 
 packages:
   chime: !include ../common/chime_visual.yaml
