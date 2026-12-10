@@ -65,6 +65,8 @@ script:
     then:
       - homeassistant.event:
           event: esphome.dogs_${env}_ack
+          data:
+            source: screen
   - id: ev_back_in_minutes
     parameters:
       minutes: int

@@ -1,7 +1,8 @@
 # =============================================================================
 # PAGE - main (the two tiles are LVGL buttons; their logic is common/ui/main_actions.yaml)
 # =============================================================================
-# Reads only the data layer (status_code, their_out, out_ends_at) and a time
+# Reads only the data layer (status_code, their_out, out_ends_at, their_req,
+# our_req and their *_at times) and a time
 # source (ha_time, falling back to sntp_time). main_refresh sets every style
 # and text; it runs from dogs_changed and from a 1-second interval (clock and
 # countdown). Long-pressing the header clock opens the debug page.
@@ -137,7 +138,7 @@ lvgl:
         - button:
             id: ask_tile
             on_click:
-              - script.execute: main_tap_ask
+              - script.execute: main_tap_left
             x: 20
             y: 314
             width: 214
@@ -247,10 +248,23 @@ script:
           auto set_text = [](lv_obj_t *o, const char *t) {
             if (strcmp(lv_label_get_text(o), t) != 0) lv_label_set_text(o, t);
           };
+          // Local time of an epoch as "8:24 PM" (%-I:%M %p), "--:--" when unknown.
+          auto fmt_time = [](int ts, char *out, size_t n) {
+            if (ts <= 0) { snprintf(out, n, "--:--"); return; }
+            ESPTime t = ESPTime::from_epoch_local(ts);
+            int h = t.hour % 12;
+            snprintf(out, n, "%d:%02d %s", h == 0 ? 12 : h, t.minute, t.hour >= 12 ? "PM" : "AM");
+          };
 
           int s = id(status_code);
           if (s < 0 || s > 3) s = 0;
           const bool out = id(their_out);
+          const bool api = id(api_up);
+          const bool can_ask = (s == 2 || s == 3);
+          // Requests that are shown: theirs only while next door may be out, ours only
+          // while our dogs are out and HA is connected.
+          const int treq = can_ask ? id(their_req) : 0;
+          const int oreq = (out && api) ? id(our_req) : 0;
 
           // Clock + countdown (every call)
           auto now = id(ha_time).now();
@@ -280,24 +294,58 @@ script:
             set_text(id(mine_action), "Lets next door know");
           }
 
-          // Texts
-          const St &st = ST[s];
-          set_text(id(card_title), st.title);
-          set_text(id(card_sub), st.sub);
-          const bool can_ask = (s == 2 || s == 3);
-          set_text(id(ask_label), can_ask ? "Ask them to bring dogs in" : "No need to ask");
+          // Card: status -> their_req 2 subtitle -> our_req 1 "Bring yours in?"
+          St cs = ST[s];
+          char tbuf[16], sub[96];
+          if (treq == 2) cs.sub = "Next door got your request and is bringing their dogs in.";
+          const bool bring = (oreq == 1);
+          if (bring) {
+            fmt_time(id(our_req_at), tbuf, sizeof tbuf);
+            snprintf(sub, sizeof sub, "Next door asked at %s. They want to let their dogs out.", tbuf);
+            cs = {${c_bring_bg}, ${c_bring_edge}, ${c_bring_ink}, "Bring yours in?", sub};
+          }
+          set_text(id(card_title), cs.title);
+          set_text(id(card_sub), cs.sub);
+
+          // Left tile: 0 no need, 1 ask, 2 asked/waiting, 3 asked/on it, 4 On it (our_req 1)
+          int left = can_ask ? 1 : 0;
+          if (treq == 1) left = 2;
+          if (treq == 2) left = 3;
+          if (bring) left = 4;
+          const bool ack_wait = (left == 4) && id(ack_sending);
+          static const char *const LEFT[5] = {
+            "No need to ask", "Ask them to bring dogs in", "Asked · waiting", "Asked · they're on it", "On it"};
+          set_text(id(ask_label), ack_wait ? "Sending…" : LEFT[left]);
+
           set_text(id(mine_label), out ? "YOUR DOGS · OUT" : "YOUR DOGS · IN");
           set_text(id(mine_state), out ? "Back in" : "Letting out");
-          set_text(id(footer), !id(api_up)        ? "Not connected to next door"
-                             : id(footer_error)   ? "Couldn't reach next door. Try again."
-                             : out                ? "Next door was told your dogs are out"
-                                                  : "Next door sees when your dogs are out");
+
+          // Footer: default -> their_out -> their_req 1 -> their_req 2 -> our_req 1 -> our_req 2
+          // -> transient messages (Couldn't reach, Not connected) on top.
+          char fbuf[80];
+          const char *foot = out ? "Next door was told your dogs are out" : "Next door sees when your dogs are out";
+          if (treq == 1) {
+            fmt_time(id(their_req_at), tbuf, sizeof tbuf);
+            snprintf(fbuf, sizeof fbuf, "Request sent at %s · waiting for next door", tbuf);
+            foot = fbuf;
+          }
+          if (treq == 2) {
+            fmt_time(id(their_ack_at), tbuf, sizeof tbuf);
+            snprintf(fbuf, sizeof fbuf, "Next door replied at %s", tbuf);
+            foot = fbuf;
+          }
+          if (oreq == 1) foot = "Tap On it now, then Back in once yours are inside";
+          if (oreq == 2) foot = "You told next door you're bringing yours in";
+          if (id(footer_error)) foot = "Couldn't reach next door. Try again.";
+          if (!api) foot = "Not connected to next door";
+          set_text(id(footer), foot);
 
           // Styles: only when the state combination changes
-          const bool ask_tap = can_ask && id(their_req) == 0 && id(api_up);
-          const bool mine_tap = id(api_up) && !sending;
+          const bool left_tap = (left == 1 && api) || (left == 4 && !ack_wait);
+          const bool mine_tap = api && !sending;
           static int last_key = -1;
-          const int key = s | (out << 2) | (ask_tap << 3) | (sending << 4) | (mine_tap << 5);
+          const int key = s | (out << 2) | (left_tap << 3) | (sending << 4) | (mine_tap << 5)
+                        | (left << 6) | (ack_wait << 9) | (bring << 10);
           if (key == last_key) return;
           last_key = key;
 
@@ -310,23 +358,25 @@ script:
             lv_obj_set_style_bg_color(o, p, LV_STATE_PRESSED);
           };
 
-          lv_obj_set_style_bg_color(id(card), lv_color_hex(st.bg), 0);
-          lv_obj_set_style_border_color(id(card), lv_color_hex(st.edge), 0);
-          lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(st.edge), 0);
-          lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(st.ink), 0);
-          lv_obj_set_style_text_color(id(card_title), lv_color_hex(st.ink), 0);
+          lv_obj_set_style_bg_color(id(card), lv_color_hex(cs.bg), 0);
+          lv_obj_set_style_border_color(id(card), lv_color_hex(cs.edge), 0);
+          lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(cs.edge), 0);
+          lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(cs.ink), 0);
+          lv_obj_set_style_text_color(id(card_title), lv_color_hex(cs.ink), 0);
 
-          if (can_ask) {
-            set_bg(id(ask_tile), st.ink, ask_tap);
-            lv_obj_set_style_opa(id(ask_tile), LV_OPA_COVER, 0);
-            lv_obj_set_style_image_recolor(id(ask_icon), lv_color_hex(${c_on_accent}), 0);
-            lv_obj_set_style_text_color(id(ask_label), lv_color_hex(${c_on_accent}), 0);
-          } else {
-            set_bg(id(ask_tile), ${c_surface}, false);
-            lv_obj_set_style_opa(id(ask_tile), LV_OPA_60, 0);
-            lv_obj_set_style_image_recolor(id(ask_icon), lv_color_hex(${c_dim}), 0);
-            lv_obj_set_style_text_color(id(ask_label), lv_color_hex(${c_dim}), 0);
-          }
+          struct Tile { uint32_t bg, ink; lv_opa_t opa; };
+          const Tile TL[5] = {
+            {${c_surface},   ${c_dim},          LV_OPA_60},     // no need to ask
+            {ST[s].ink,      ${c_on_accent},    LV_OPA_COVER},  // ask
+            {${c_surface},   ${c_req_wait_ink}, LV_OPA_COVER},  // asked · waiting
+            {${c_surface},   ${c_req_ok_ink},   LV_OPA_COVER},  // asked · they're on it
+            {${c_bring_ink}, ${c_on_bring},     LV_OPA_COVER},  // On it
+          };
+          const Tile &tl = TL[left];
+          set_bg(id(ask_tile), tl.bg, left_tap);
+          lv_obj_set_style_opa(id(ask_tile), ack_wait ? (lv_opa_t) LV_OPA_70 : tl.opa, 0);
+          lv_obj_set_style_image_recolor(id(ask_icon), lv_color_hex(tl.ink), 0);
+          lv_obj_set_style_text_color(id(ask_label), lv_color_hex(tl.ink), 0);
 
           set_bg(id(mine_tile), out ? ${c_mine_out_bg} : ${c_mine_in_bg}, mine_tap);
           lv_obj_set_style_opa(id(mine_tile), sending ? LV_OPA_70 : LV_OPA_COVER, 0);

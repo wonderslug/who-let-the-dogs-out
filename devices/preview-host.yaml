@@ -1,5 +1,5 @@
 # Desktop preview: the real UI in an SDL window on the Mac, no device or HA.
-#   make preview     (keys 1/2/3/0 = status, B = their_out, F = next tap fails,
+#   make preview     (keys 1/2/3/0 = status, B = their_out, R = their_req, O = our_req, F = next tap fails,
 #                      N = toggle HA connection, P = screenshots; click the tiles)
 #   make shots       (writes docs/screens/*.png and exits)
 substitutions:
@@ -27,7 +27,7 @@ packages:
 script:
   - id: preview_idle
     then:
-      - logger.log: "preview: keys 1/2/3/0 status, B their_out, F fail next tap, N connection, P shots"
+      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, N connection, P shots"
   - id: preview_auto
     then:
       - delay: 2s

@@ -33,6 +33,13 @@ substitutions:
   c_out_bg: "0x33190D"
   c_out_edge: "0x6B3216"
   c_out_ink: "0xFF8A4C"
+  # requests: their request to us (left tile ink), our request to them (card + On it tile)
+  c_req_wait_ink: "0xF7C64A"   # "Asked · waiting"
+  c_req_ok_ink: "0x3DDC97"     # "Asked · they're on it"
+  c_bring_bg: "0x0F2236"       # "Bring yours in?" card
+  c_bring_edge: "0x2A5C8F"
+  c_bring_ink: "0x6CB4FF"      # card ink, and the On it tile background
+  c_on_bring: "0x0A1420"       # icon/text on the On it tile
   # "your dogs" tile
   c_mine_in_bg: "0x1E2429"
   c_mine_in_edge: "0x1E2429"

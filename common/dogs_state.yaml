@@ -80,17 +80,15 @@ text_sensor:
       - script.execute: dogs_touch
   - id: !extend neighbor_request
     on_value:
-      - lambda: |-
-          if (x == "sent") id(their_req) = 1;
-          else if (x == "acknowledged") id(their_req) = 2;
-          else id(their_req) = 0;
+      - script.execute:
+          id: dogs_set_their_req
+          v: !lambda 'return x == "sent" ? 1 : x == "acknowledged" ? 2 : 0;'
       - script.execute: dogs_touch
   - id: !extend our_request
     on_value:
-      - lambda: |-
-          if (x == "asked") id(our_req) = 1;
-          else if (x == "acknowledged") id(our_req) = 2;
-          else id(our_req) = 0;
+      - script.execute:
+          id: dogs_set_our_req
+          v: !lambda 'return x == "asked" ? 1 : x == "acknowledged" ? 2 : 0;'
       - script.execute: dogs_touch
   # The timer state and finishes_at arrive as separate messages; recompute on both.
   - id: !extend neighbor_out_timer

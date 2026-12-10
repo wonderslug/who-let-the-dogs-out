@@ -15,10 +15,38 @@ globals:
   - {id: their_out,   type: bool, initial_value: "false"}
   - {id: out_ends_at, type: int,  initial_value: "0"}      # epoch seconds, 0 when idle/unknown
   - {id: back_in_min, type: int,  initial_value: "0"}
+  - {id: their_req_at, type: int, initial_value: "0"}     # epoch (device clock) their_req became 1, 0 when none
+  - {id: their_ack_at, type: int, initial_value: "0"}     # epoch their_req became 2, 0 when none
+  - {id: our_req_at,  type: int,  initial_value: "0"}      # epoch our_req became 1, 0 when none
   - {id: api_up,      type: bool, initial_value: "false"}     # HA connected (device: API client; preview: key N)
   - {id: last_update, type: int,  initial_value: "0"}      # epoch of last change to any of the above
 
 script:
+  # Set their_req / our_req and stamp the *_at times on a change (needs ha_time
+  # and sntp_time). Callers notify the UI themselves (dogs_touch / dogs_changed).
+  - id: dogs_set_their_req
+    parameters: {v: int}
+    then:
+      - lambda: |-
+          if (v == id(their_req)) return;
+          auto t = id(ha_time).now();
+          if (!t.is_valid()) t = id(sntp_time).now();
+          const int now = t.is_valid() ? (int) t.timestamp : 0;
+          if (v == 1) id(their_req_at) = now;
+          if (v == 2) id(their_ack_at) = now;
+          if (v == 0) { id(their_req_at) = 0; id(their_ack_at) = 0; }
+          id(their_req) = v;
+  - id: dogs_set_our_req
+    parameters: {v: int}
+    then:
+      - lambda: |-
+          if (v == id(our_req)) return;
+          auto t = id(ha_time).now();
+          if (!t.is_valid()) t = id(sntp_time).now();
+          if (v == 1) id(our_req_at) = t.is_valid() ? (int) t.timestamp : 0;
+          if (v == 0) id(our_req_at) = 0;
+          id(our_req) = v;
+
   # UI refresh hook. Pages extend this; nothing else reads the HA sensors.
   - id: dogs_changed
     mode: restart
