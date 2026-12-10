@@ -1,0 +1,116 @@
+# =============================================================================
+# PAGE - debug network (connectivity layers; simulation toggles in test builds)
+# =============================================================================
+# Opened from the debug page's "Network" button. Shows each layer from
+# common/connectivity_core.yaml, how long the current failure has lasted,
+# offline_reason and the Wi-Fi RSSI, refreshed every second. The three
+# "Simulate ... down" rows only appear in builds with connectivity_sim.yaml.
+# =============================================================================
+
+lvgl:
+  pages:
+    - id: debug_network_page
+      bg_color: ${c_bg}
+      on_load:
+        - script.execute: dbg_net_refresh
+      widgets:
+        - label: {id: dbgn_wifi,   x: 16, y: 16,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgn_tunnel, x: 16, y: 46,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgn_ha,     x: 16, y: 76,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgn_fail,   x: 16, y: 116, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgn_reason, x: 16, y: 146, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgn_rssi,   x: 16, y: 176, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {id: dbgn_fresh,  x: 16, y: 206, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_muted}"}
+        - obj:
+            id: dbgn_sim
+            x: 16
+            y: 244
+            width: 448
+            height: 180
+            hidden: true
+            bg_opa: TRANSP
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            widgets:
+              - button:
+                  y: 0
+                  width: 448
+                  height: 52
+                  radius: 12
+                  bg_color: ${c_surface}
+                  shadow_width: 0
+                  on_click:
+                    - script.execute: {id: sim_toggle, name: wifi}
+                    - script.execute: dbg_net_refresh
+                  widgets:
+                    - label: {id: dbgn_sim_wifi, align: LEFT_MID, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+              - button:
+                  y: 60
+                  width: 448
+                  height: 52
+                  radius: 12
+                  bg_color: ${c_surface}
+                  shadow_width: 0
+                  on_click:
+                    - script.execute: {id: sim_toggle, name: tunnel}
+                    - script.execute: dbg_net_refresh
+                  widgets:
+                    - label: {id: dbgn_sim_tunnel, align: LEFT_MID, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+              - button:
+                  y: 120
+                  width: 448
+                  height: 52
+                  radius: 12
+                  bg_color: ${c_surface}
+                  shadow_width: 0
+                  on_click:
+                    - script.execute: {id: sim_toggle, name: ha}
+                    - script.execute: dbg_net_refresh
+                  widgets:
+                    - label: {id: dbgn_sim_ha, align: LEFT_MID, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 360
+            y: 432
+            width: 104
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+
+script:
+  - id: dbg_net_refresh
+    then:
+      - lambda: |-
+          auto ud = [](bool b) { return b ? "up" : "DOWN"; };
+          static const char *const NAMES[4] = {"none", "wifi", "tunnel", "ha"};
+          lv_label_set_text_fmt(id(dbgn_wifi), "Wi-Fi: %s", ud(id(layer_wifi)));
+          lv_label_set_text_fmt(id(dbgn_tunnel), "Secure link: %s%s", ud(id(layer_tunnel)),
+                                ${has_wireguard} ? "" : " (no WireGuard yet)");
+          lv_label_set_text_fmt(id(dbgn_ha), "Next door (HA API): %s", ud(id(layer_ha)));
+          const int raw = id(fail_raw);
+          if (raw) lv_label_set_text_fmt(id(dbgn_fail), "Failing: %s for %u s (offline after ${offline_delay} s)",
+                                         NAMES[raw], (unsigned) ((millis() - id(fail_since_ms)) / 1000));
+          else lv_label_set_text(id(dbgn_fail), "Failing: nothing");
+          lv_label_set_text_fmt(id(dbgn_reason), "offline_reason: %d (%s)", id(offline_reason), NAMES[id(offline_reason)]);
+          if (id(layer_wifi)) lv_label_set_text_fmt(id(dbgn_rssi), "RSSI: %d dBm", (int) wifi::global_wifi_component->wifi_rssi());
+          else lv_label_set_text(id(dbgn_rssi), "RSSI: -");
+          lv_label_set_text_fmt(id(dbgn_fresh), "api_up: %s   ha_fresh: %s", id(api_up) ? "yes" : "no", id(ha_fresh) ? "yes" : "no");
+          lv_obj_set_hidden(id(dbgn_sim), !id(sim_present));
+          auto on = [](int m, int bit) { return (m & bit) ? "ON" : "off"; };
+          lv_label_set_text_fmt(id(dbgn_sim_wifi),   "Simulate Wi-Fi down: %s", on(id(sim_mask), 1));
+          lv_label_set_text_fmt(id(dbgn_sim_tunnel), "Simulate secure link down: %s", on(id(sim_mask), 2));
+          lv_label_set_text_fmt(id(dbgn_sim_ha),     "Simulate HA down: %s", on(id(sim_mask), 4));
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lvgl.page.is_showing: debug_network_page
+          then:
+            - script.execute: dbg_net_refresh

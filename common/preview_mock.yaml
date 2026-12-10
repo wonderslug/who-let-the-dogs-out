@@ -5,7 +5,8 @@
 #   1 inside   2 possibly_out   3 out   0 unknown
 #   B toggle their_out (starts a 2-minute out_ends_at when turning on)
 #   F make the next tap fail (HA "does not answer"): checks the 5 s timeout + footer error
-#   H toggle the HA connection (api_up): checks "Not connected to next door"
+#   W / L / H simulate Wi-Fi / secure link (tunnel) / HA down (offline screen after
+#     the preview's 3 s offline_delay; press again to recover)
 #   R cycle their_req 0 -> 1 -> 2 -> 0 (their request to us; times stamped)
 #   O cycle our_req 0 -> 1 -> 2 -> 0 (our request to them; going to 1 sets their_out
 #     and starts the alert)
@@ -15,11 +16,14 @@
 # Taps are answered like HA would: Ask -> their_req 1 after 300 ms; On it -> our_req 2
 # after 300 ms; Your dogs flips their_out after 300 ms (out_ends_at = now + 120, and
 # flips back when it ends; back in also clears our_req). Status 1 clears their_req.
-# Provides the data layer globals, both time ids and a stub debug_page.
+# Provides the data layer globals, both time ids, the connectivity layers (all up
+# unless simulated) and a stub debug_page.
 # =============================================================================
 
 packages:
   globals: !include dogs_globals.yaml
+  connectivity: !include connectivity_core.yaml
+  connectivity_sim: !include connectivity_sim.yaml
 
 time:
   - {platform: host, id: ha_time}
@@ -29,6 +33,16 @@ globals:
   - {id: mock_fail_next, type: bool, initial_value: "false"}
 
 script:
+  # No Wi-Fi/API on the desktop: every layer is up unless simulated (W/L/H).
+  - id: !extend connectivity_read
+    then:
+      - lambda: |-
+          id(layer_wifi) = !id(sim_wifi_down);
+          id(layer_tunnel) = true;
+          id(layer_ha) = true;
+          id(wifi_ssid) = id(layer_wifi) ? "Smith-Home" : "";
+          id(wifi_rssi) = id(layer_wifi) ? -52 : 0;
+
   # --- stand-ins for the HA events in common/ha.yaml (same ids) ---------------
   - id: ev_request
     mode: parallel
@@ -85,6 +99,40 @@ script:
             - script.execute: dogs_changed
           else:
             - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "dogs_in: failing as asked (F)");'
+  # Settings > Dogs: HA sets input_number neighbor_out_minutes (clamped 1-60 in test).
+  - id: ev_back_in_minutes
+    mode: parallel
+    parameters:
+      minutes: int
+    then:
+      - delay: 300ms
+      - lambda: 'id(back_in_min) = std::max(1, std::min(60, minutes));'
+      - script.execute: dogs_changed
+
+  # Settings are saved for the session only: back to the defaults at every start.
+  - id: mock_settings_defaults
+    then:
+      - lambda: |-
+          id(chime_enabled) = true;  id(chime_every_idx) = 2;  id(chime_volume) = 70;
+          id(night_chime) = false;   id(wake_on_request) = true; id(night_active) = false;
+          id(night_enabled) = true;  id(night_start_idx) = 2;  id(night_end_idx) = 1;
+          id(day_brightness) = 80;   id(night_brightness) = 15; id(dim_after_idx) = 1;
+          id(back_in_min) = 15;
+
+  # Settings screenshots: open a tab, shoot.
+  - id: mock_settings_shot
+    parameters:
+      tab: int
+      name: string
+    then:
+      - lambda: 'id(settings_tab) = tab;'
+      - lvgl.page.show: {id: settings_page, animation: NONE, time: 0ms}
+      - script.execute: settings_refresh
+      - delay: 500ms
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+
   # HA's timer: switches their_out off by itself when it finishes.
   - id: mock_out_timer
     mode: restart
@@ -133,13 +181,36 @@ script:
           id: main_display
           filename: !lambda 'return name;'
 
-  - id: preview_shots
+  # Simulate one layer down (1 wifi, 2 tunnel, 3 ha), wait for the offline screen, shoot, recover.
+  - id: mock_offline_shot
+    parameters:
+      layer: int
+      name: string
     then:
       - lambda: |-
-          // screenshots use the default settings (the preview keeps changes across runs)
-          id(chime_enabled) = true;
-          id(chime_every_idx) = 2;
-          id(night_active) = false;
+          id(sim_wifi_down) = layer == 1;
+          id(sim_tunnel_down) = layer == 2;
+          id(sim_api_down) = layer == 3;
+      - script.execute: connectivity_check
+      - wait_until:
+          condition:
+            lambda: 'return id(offline_reason) == layer;'
+          timeout: 10s
+      - delay: 300ms
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+      - lambda: |-
+          id(sim_wifi_down) = id(sim_tunnel_down) = id(sim_api_down) = false;
+      - script.execute: connectivity_check
+      - wait_until:
+          condition:
+            lambda: 'return id(ha_fresh);'
+          timeout: 5s
+
+  - id: preview_shots
+    then:
+      - script.execute: mock_settings_defaults
       - script.execute: {id: mock_shot, status: 1, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-inside.bmp"}
       - script.wait: mock_shot
       - delay: 300ms
@@ -174,6 +245,24 @@ script:
       - script.wait: mock_shot
       - delay: 300ms
       - script.execute: {id: mock_state, status: 1, out: false, secs: 0, treq: 0, oreq: 0}
+      - delay: 300ms
+      - script.execute: {id: mock_offline_shot, layer: 1, name: "main-offline-wifi.bmp"}
+      - script.wait: mock_offline_shot
+      - script.execute: {id: mock_offline_shot, layer: 2, name: "main-offline-tunnel.bmp"}
+      - script.wait: mock_offline_shot
+      - script.execute: {id: mock_offline_shot, layer: 3, name: "main-offline-ha.bmp"}
+      - script.wait: mock_offline_shot
+      - script.execute: {id: mock_settings_shot, tab: 0, name: "settings-alerts.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 1, name: "settings-night.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 2, name: "settings-screen.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 3, name: "settings-dogs.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 4, name: "settings-wifi.bmp"}
+      - script.wait: mock_settings_shot
+      - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
 
 binary_sensor:
   - {platform: sdl, id: key_1, key: SDLK_1, internal: true, on_press: [{lambda: 'id(status_code) = 1;'}, {script.execute: {id: dogs_set_their_req, v: 0}}, {script.execute: dogs_changed}]}
@@ -191,13 +280,9 @@ binary_sensor:
           id(out_ends_at) = (id(their_out) && t.is_valid()) ? (int) t.timestamp + 120 : 0;
       - script.execute: dogs_changed
   - {platform: sdl, id: key_f, key: SDLK_f, internal: true, on_press: [{lambda: 'id(mock_fail_next) = true; ESP_LOGI("mock", "next tap will fail");'}]}
-  - platform: sdl
-    id: key_h
-    key: SDLK_h
-    internal: true
-    on_press:
-      - lambda: 'id(api_up) = !id(api_up);'
-      - script.execute: dogs_changed
+  - {platform: sdl, id: key_w, key: SDLK_w, internal: true, on_press: [{script.execute: {id: sim_toggle, name: wifi}}]}
+  - {platform: sdl, id: key_l, key: SDLK_l, internal: true, on_press: [{script.execute: {id: sim_toggle, name: tunnel}}]}
+  - {platform: sdl, id: key_h, key: SDLK_h, internal: true, on_press: [{script.execute: {id: sim_toggle, name: ha}}]}
   - {platform: sdl, id: key_c, key: SDLK_c, internal: true, on_press: [{script.execute: settings_cycle_interval}]}
   - {platform: sdl, id: key_m, key: SDLK_m, internal: true, on_press: [{script.execute: {id: settings_toggle, name: chime_enabled}}]}
   - {platform: sdl, id: key_n, key: SDLK_n, internal: true, on_press: [{script.execute: {id: settings_toggle, name: night_active}}]}

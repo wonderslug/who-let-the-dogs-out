@@ -1,0 +1,103 @@
+# =============================================================================
+# CONNECTIVITY (portable core) - which layer is down, and when to call it offline
+# =============================================================================
+# Included by common/connectivity.yaml (devices) and the desktop preview.
+# Layers, checked in this order; offline_reason is the first one that is down:
+#   1 wifi    2 tunnel (WireGuard; always up while has_wireguard is "false")    3 ha
+# Each second connectivity_check:
+#   1. connectivity_read  hook: set layer_wifi / layer_tunnel / layer_ha (and wifi_ssid /
+#                         wifi_rssi for the Settings screen) from the hardware
+#   2. connectivity_sim   hook: test builds force layers down (connectivity_sim.yaml)
+#   3. fail_raw = first layer down right now. offline_reason follows it once the same
+#      failure has lasted ${offline_delay} s; once offline it follows a change of the
+#      failing layer at once; recovery (all up) is instant.
+#   api_up = all layers up right now (no delay): taps, requests and the alert need it.
+#   On any change: dogs_changed (main_refresh redraws).
+# At boot every layer is down, so the screen keeps the "Checking…" card until the
+# first connection, or until ${offline_delay} s pass without one.
+# TODO step 9: a device with no Wi-Fi saved shows the setup screen instead (hook in
+# connectivity_read / main_refresh when there are no credentials).
+# ha_fresh: false whenever api_up drops; true again when HA re-sends the dog states
+# (dogs_state.yaml) or ${states_wait} s after reconnecting. Until then main_refresh
+# shows "Checking…" instead of the stale status, and requests/alert stay off.
+# =============================================================================
+
+substitutions:
+  has_wireguard: "false"    # step 10 sets "true" on boards/devices with the tunnel
+  offline_delay: "30"       # seconds a failure must last before the offline screen
+  states_wait: "3"          # seconds after reconnecting before trusting the old states anyway
+
+globals:
+  - {id: layer_wifi,     type: bool,     initial_value: "false"}
+  - {id: layer_tunnel,   type: bool,     initial_value: "false"}
+  - {id: layer_ha,       type: bool,     initial_value: "false"}
+  - {id: fail_raw,       type: int,      initial_value: "0"}   # first layer down now, 0 = all up
+  - {id: fail_since_ms,  type: uint32_t, initial_value: "0"}   # millis() when fail_raw last changed
+  - {id: offline_reason, type: int,      initial_value: "0"}   # 0 none, 1 wifi, 2 tunnel, 3 ha (after the delay)
+  - {id: wifi_ssid,      type: std::string, initial_value: '""'}  # current SSID ("" when not connected)
+  - {id: wifi_rssi,      type: int,      initial_value: "0"}   # dBm, 0 when not connected
+  - {id: sim_present,    type: bool,     initial_value: "false"} # set by connectivity_sim.yaml (test builds)
+  - {id: sim_mask,       type: int,      initial_value: "0"}   # mirror of the sim flags for the debug page: 1 wifi, 2 tunnel, 4 ha
+
+script:
+  - id: connectivity_read
+    then:
+      - lambda: '// filled in by connectivity.yaml / the preview mock (!extend)'
+  - id: connectivity_sim
+    then:
+      - lambda: '// filled in by connectivity_sim.yaml in test builds (!extend)'
+  # Debug page: toggle a simulated failure (wifi | tunnel | ha). Only test builds act on it.
+  - id: sim_toggle
+    parameters:
+      name: string
+    then:
+      - lambda: '// filled in by connectivity_sim.yaml in test builds (!extend)'
+
+  - id: connectivity_check
+    then:
+      - script.execute: connectivity_read
+      - script.execute: connectivity_sim
+      - lambda: |-
+          const int raw = !id(layer_wifi) ? 1 : !id(layer_tunnel) ? 2 : !id(layer_ha) ? 3 : 0;
+          const uint32_t now = millis();
+          if (raw != id(fail_raw)) {
+            id(fail_raw) = raw;
+            id(fail_since_ms) = now;
+          }
+          int reason = id(offline_reason);
+          if (raw == 0) reason = 0;                                  // recovery is instant
+          else if (reason > 0) reason = raw;                         // already offline: follow the failing layer
+          else if (now - id(fail_since_ms) >= ${offline_delay} * 1000UL) reason = raw;
+
+          bool changed = false;
+          const bool api = (raw == 0);
+          if (api != id(api_up)) {
+            id(api_up) = api;
+            changed = true;
+            if (!api) id(ha_fresh) = false;
+            else if (!id(ha_fresh)) id(ha_fresh_wait).execute();
+          }
+          if (reason != id(offline_reason)) {
+            static const char *const NAMES[4] = {"none", "wifi", "tunnel", "ha"};
+            ESP_LOGI("connectivity", "offline_reason %s -> %s", NAMES[id(offline_reason)], NAMES[reason]);
+            id(offline_reason) = reason;
+            changed = true;
+          }
+          if (changed) id(dogs_changed).execute();
+
+  # Fallback when HA does not re-send the states (e.g. a simulated outage).
+  - id: ha_fresh_wait
+    mode: restart
+    then:
+      - delay: ${states_wait}s
+      - if:
+          condition:
+            lambda: 'return id(api_up) && !id(ha_fresh);'
+          then:
+            - lambda: 'id(ha_fresh) = true;'
+            - script.execute: dogs_changed
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: connectivity_check

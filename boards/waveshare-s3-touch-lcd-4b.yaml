@@ -24,6 +24,9 @@ substitutions:
   has_speaker: "true"
   screen_width: "480"
   screen_height: "480"
+  # Lowest PWM duty that still visibly lights the panel. Any brightness above 0 maps
+  # onto min_power..100 %, so the 5 % floor in common/display_power.yaml stays visible.
+  backlight_min_power: "0.02"  # UNVERIFIED for this panel
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -69,7 +72,7 @@ output:
     pin: GPIO4               # PLACEHOLDER
     id: backlight_pwm
     frequency: 150Hz
-    min_power: 0.01
+    min_power: ${backlight_min_power}
     zero_means_zero: true
 
 light:
@@ -80,6 +83,7 @@ light:
     entity_category: config
     restore_mode: RESTORE_DEFAULT_ON
     default_transition_length: 0s
+    gamma_correct: 1.0           # slider percent = PWM duty (2.8 made 5 % ~ 0 % duty: dark)
 
 script:
   # TODO: audio chime. Planned route:

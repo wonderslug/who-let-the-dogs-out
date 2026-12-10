@@ -9,6 +9,8 @@ ESPHome project; see README.md. Conventions:
   substitutions such as `has_speaker`. Boards without a speaker include `common/chime_visual.yaml`
   as their `chime_play`.
 - Only `wake_screen` (`common/display_power.yaml`) controls the backlight.
+- `api_up` / `offline_reason` come from `common/connectivity_core.yaml`. Test-only code (failure
+  simulation) goes in files that only `dog-screen-test-*` devices include, never in live builds.
 - Every HA entity is `dogs_${env}_*`; events are `esphome.dogs_${env}_*` via `homeassistant.event`
   (no "allow device to perform HA actions"). Attach UI behaviour to HA sensors with `!extend`.
 - Never commit `secrets.yaml` or `.env`. Do not create anything in Home Assistant.

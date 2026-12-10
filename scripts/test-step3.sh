@@ -103,7 +103,7 @@ say "7. HA API connection down"
 echo "   In HA: Settings > Devices & services > ESPHome > the test device > ⋮ > Disable"
 echo "   (or block the device at the router). Wait until the footer changes."
 pause "Done?"
-check_screen "Footer says 'Not connected to next door'?"
+check_screen "After ~30 s the 'No connection' screen shows (since step 6; before that the footer said 'Not connected')?"
 M=$(last_trace)
 pause "Tap both tiles"
 expect_traces "$M" 0 "taps while disconnected"
@@ -111,7 +111,7 @@ expect_traces "$M" 0 "taps while disconnected"
 echo "   Re-enable the device in HA now."
 pause "Re-enabled?"
 sleep 5
-check_screen "Footer is back to the normal text?"
+check_screen "Normal screen is back?"
 
 say "8. Last 3 device events in the traces of $AUTO"
 # HA's own triggers (timer.finished, ...) have no source; only look at esphome.* events.

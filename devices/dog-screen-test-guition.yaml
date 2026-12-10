@@ -11,10 +11,14 @@ packages:
   ha: !include ../common/ha.yaml
   ui_core: !include ../common/ui/lvgl.yaml
   state: !include ../common/dogs_state.yaml
+  connectivity: !include ../common/connectivity.yaml
+  connectivity_sim: !include ../common/connectivity_sim.yaml   # test builds only
   settings: !include ../common/settings_state.yaml
   display_power: !include ../common/display_power.yaml
   alert: !include ../common/alert.yaml
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
+  ui_settings: !include ../common/ui/settings.yaml
   ui_debug: !include ../common/ui/debug.yaml
-  ui_debug_settings: !include ../common/ui/debug_settings.yaml
+  ui_debug_test: !include ../common/ui/debug_test.yaml
+  ui_debug_network: !include ../common/ui/debug_network.yaml

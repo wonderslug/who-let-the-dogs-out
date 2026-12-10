@@ -1,21 +1,54 @@
 # =============================================================================
 # DISPLAY POWER - the only place that controls the backlight
 # =============================================================================
-# wake_screen: backlight on at full brightness and restart the idle timer.
-# Step 8 adds dimming and night mode on top of this script; nothing else should
-# switch the backlight. Needs the board's `backlight` light.
+# backlight_apply: backlight on at the configured brightness: night_brightness while
+#   night mode is active (night_active), day_brightness otherwise, never below 5 %.
+#   Runs on every settings change, so the Brightness sliders apply at once.
+# backlight_preview(percent): show a brightness while a slider is being dragged.
+# wake_screen: backlight_apply and restart the idle timer.
+# At boot the board's light restores its last level (RESTORE_DEFAULT_ON), which is
+# the last applied setting. Step 8 adds dimming and night mode on top of these scripts; nothing else should
+# switch the backlight. Needs the board's `backlight` light and settings_state.yaml.
 # =============================================================================
+
+substitutions:
+  backlight_floor: "5"      # percent; the screen can never be turned fully dark
 
 globals:
   - {id: idle_since_ms, type: uint32_t, initial_value: "0"}   # millis() of the last wake
 
 script:
-  - id: wake_screen
+  - id: backlight_set
+    parameters:
+      percent: int
     then:
       - lambda: |-
-          id(idle_since_ms) = millis();
+          const int p = std::max(${backlight_floor}, std::min(100, percent));
           auto call = id(backlight).turn_on();
           if (id(backlight).get_traits().supports_color_capability(light::ColorCapability::BRIGHTNESS))
-            call.set_brightness(1.0f);
+            call.set_brightness(p / 100.0f);
           call.perform();
+
+  - id: backlight_apply
+    then:
+      - script.execute:
+          id: backlight_set
+          percent: !lambda 'return id(night_active) ? id(night_brightness) : id(day_brightness);'
+
+  - id: backlight_preview
+    parameters:
+      percent: int
+    then:
+      - script.execute:
+          id: backlight_set
+          percent: !lambda 'return percent;'
+
+  - id: wake_screen
+    then:
+      - lambda: 'id(idle_since_ms) = millis();'
+      - script.execute: backlight_apply
       - logger.log: "wake_screen"
+
+  - id: !extend settings_changed
+    then:
+      - script.execute: backlight_apply

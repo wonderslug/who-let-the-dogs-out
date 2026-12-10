@@ -18,7 +18,9 @@
 #              expected value, or for 5 s at most. On timeout the footer says so for 5 s.
 #              Back in while our_req is 1 also sends ev_ack (before dogs_in), so an open
 #              request counts as acknowledged even if On it was never tapped.
-#   API down   (api_up false) taps do nothing and the footer says "Not connected".
+#   API down   (api_up false) taps send nothing. Offline screen showing (offline_reason > 0):
+#              taps are ignored. Before that (the first ${offline_delay} s of an outage) the
+#              footer says "Couldn't reach next door. Try again." for 5 s.
 #
 # Needs from the data layer: api_up, status_code, their_req, our_req, their_out and
 # the scripts ev_request / ev_ack / ev_dogs_out / ev_dogs_in (ha.yaml, or the preview mock).
@@ -35,11 +37,28 @@ script:
     then:
       - if:
           condition:
+            lambda: 'return !id(api_up);'
+          then:
+            - script.execute: main_tap_unreachable
+      - if:
+          condition:
             lambda: 'return id(our_req) == 1 && id(their_out) && id(api_up);'
           then:
             - script.execute: main_tap_ack
           else:
             - script.execute: main_tap_ask
+
+  # A tap while the API is down: ignored on the offline screen, otherwise say so.
+  - id: main_tap_unreachable
+    then:
+      - if:
+          condition:
+            lambda: 'return id(offline_reason) == 0;'
+          then:
+            - logger.log: "tap: HA not connected"
+            - script.execute: main_footer_error
+          else:
+            - logger.log: "tap: ignored (offline screen)"
 
   - id: main_tap_ack
     mode: single                        # taps during "sending" are dropped
@@ -75,6 +94,11 @@ script:
   - id: main_tap_mine
     mode: single                        # taps during "sending" are dropped
     then:
+      - if:
+          condition:
+            lambda: 'return !id(api_up);'
+          then:
+            - script.execute: main_tap_unreachable
       - if:
           condition:
             lambda: 'return id(api_up);'

@@ -6,7 +6,9 @@
 #   on   card filled ${c_bring_ink}, border ${c_bring_ink}, title/subtitle ${c_on_bring},
 #        icon tile ${c_on_bring} with a ${c_bring_ink} dog (the On it tile's look)
 #   off  the card's own colours (card_bg / card_edge / card_ink from main.yaml)
-# and ends on the card's own colours. mode restart: a new chime restarts the flashing
+# and ends on the card's own colours. On any other page (Settings, debug) the main card
+# is not visible, so a translucent ${c_bring_ink} overlay on LVGL's top layer flashes
+# over the whole screen instead (it ignores touches). mode restart: a new chime restarts the flashing
 # instead of stacking a second one. If the card is restyled meanwhile (card_gen
 # changes, e.g. On it), the flashing stops at once and the new card keeps its look.
 # Needs main.yaml (card, card_tile, card_icon, card_title, card_sub, card_* globals).
@@ -19,6 +21,8 @@ substitutions:
 globals:
   - {id: chime_flash_gen,  type: int, initial_value: "0"}
   - {id: chime_flash_step, type: int, initial_value: "0"}
+  - {id: chime_flash_card, type: bool, initial_value: "true"}   # this chime flashes the card (else the overlay)
+  - {id: chime_overlay, type: lv_obj_t *, initial_value: "nullptr"}
 
 script:
   - id: chime_play
@@ -31,16 +35,32 @@ script:
       - lambda: |-
           id(chime_flash_gen) = id(card_gen);
           id(chime_flash_step) = 0;
+          id(chime_flash_card) = lv_obj_get_screen(id(card)) == lv_screen_active();
+          if (id(chime_overlay) == nullptr) {
+            lv_obj_t *o = lv_obj_create(lv_layer_top());
+            lv_obj_remove_style_all(o);
+            lv_obj_set_size(o, LV_PCT(100), LV_PCT(100));
+            lv_obj_set_style_bg_color(o, lv_color_hex(${c_bring_ink}), 0);
+            lv_obj_set_style_bg_opa(o, LV_OPA_40, 0);
+            lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_hidden(o, true);
+            id(chime_overlay) = o;
+          }
+          lv_obj_set_hidden(id(chime_overlay), true);
       - repeat:
           count: !lambda 'return ${chime_flashes} * 2;'
           then:
             - lambda: |-
                 const int n = id(chime_flash_step)++;
+                const bool on = (n % 2 == 0);
+                if (!id(chime_flash_card)) {                       // overlay flash (not on the main page)
+                  lv_obj_set_hidden(id(chime_overlay), !on);
+                  return;
+                }
                 if (id(card_gen) != id(chime_flash_gen)) {         // card restyled: leave it alone,
                   lv_obj_set_style_text_color(id(card_sub), lv_color_hex(${c_body}), 0);  // except the subtitle
                   return;                                          // (main_refresh never sets its colour)
                 }
-                const bool on = (n % 2 == 0);
                 const uint32_t bg   = on ? ${c_bring_ink} : id(card_bg);
                 const uint32_t edge = on ? ${c_bring_ink} : id(card_edge);
                 const uint32_t text = on ? ${c_on_bring} : id(card_ink);
@@ -54,3 +74,4 @@ script:
                 lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(tile), 0);
                 lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(icon), 0);
             - delay: ${chime_flash_ms}ms
+      - lambda: 'lv_obj_set_hidden(id(chime_overlay), true);'

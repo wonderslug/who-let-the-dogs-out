@@ -1,24 +1,36 @@
 # =============================================================================
 # LOCAL SETTINGS - saved on the device (restore_value), survive reboots
 # =============================================================================
-# Not from Home Assistant: the neighbor sets these on the screen (debug page for
-# now, the Settings screen in step 7).
+# Not from Home Assistant: the neighbor sets these on the Settings screen
+# (common/ui/settings.yaml). night_active is the exception: step 8 sets it from the
+# night schedule (debug page > Test toggles it until then).
 #
 # Change a setting, then run `settings_changed` (or use the setter scripts
-# below): it notifies the UI/alert (hook in with `- id: !extend settings_changed`)
-# and flushes the values to flash after 2 s, so a power cut soon after a change
-# does not lose it.
+# below): it notifies the UI/alert/backlight (hook in with `- id: !extend
+# settings_changed`) and flushes the values to flash after 2 s, so a power cut soon
+# after a change does not lose it. (ESPHome's own preferences flash_write_interval
+# is left at its default, 1 min; the explicit sync makes it irrelevant here.)
 #
 # Read helpers (C++ expressions, use inside lambdas):
 #   ${chime_muted}        true when the alert must run silently
 #   ${chime_every_s}      repeat interval in seconds, 0 = once
 #   ${chime_every_label}  "30 s" "45 s" "1 min" "2 min" "5 min" "once"
+#   ${night_start_label}  "8:00 PM" .. "11:00 PM"      ${night_start_h}  20 .. 23
+#   ${night_end_label}    "5:00 AM" .. "8:00 AM"       ${night_end_h}    5 .. 8
+#   ${dim_after_label}    "30 s" "1 min" "2 min" "5 min" "Never"
+#   ${dim_after_s}        30 60 120 300, 0 = never
 # =============================================================================
 
 substitutions:
   chime_muted: '(!id(chime_enabled) || (id(night_active) && !id(night_chime)))'
   chime_every_s: '(std::array<int, 6>{30, 45, 60, 120, 300, 0}[(unsigned) id(chime_every_idx) % 6])'
   chime_every_label: '(std::array<const char *, 6>{"30 s", "45 s", "1 min", "2 min", "5 min", "once"}[(unsigned) id(chime_every_idx) % 6])'
+  night_start_label: '(std::array<const char *, 4>{"8:00 PM", "9:00 PM", "10:00 PM", "11:00 PM"}[(unsigned) id(night_start_idx) % 4])'
+  night_start_h: '(20 + (int) ((unsigned) id(night_start_idx) % 4))'
+  night_end_label: '(std::array<const char *, 4>{"5:00 AM", "6:00 AM", "7:00 AM", "8:00 AM"}[(unsigned) id(night_end_idx) % 4])'
+  night_end_h: '(5 + (int) ((unsigned) id(night_end_idx) % 4))'
+  dim_after_label: '(std::array<const char *, 5>{"30 s", "1 min", "2 min", "5 min", "Never"}[(unsigned) id(dim_after_idx) % 5])'
+  dim_after_s: '(std::array<int, 5>{30, 60, 120, 300, 0}[(unsigned) id(dim_after_idx) % 5])'
 
 globals:
   - {id: chime_enabled,   type: bool, restore_value: true, initial_value: "true"}
@@ -26,6 +38,12 @@ globals:
   - {id: chime_volume,    type: int,  restore_value: true, initial_value: "70"}    # 0-100, speaker boards only
   - {id: night_chime,     type: bool, restore_value: true, initial_value: "false"} # chime during night mode
   - {id: wake_on_request, type: bool, restore_value: true, initial_value: "true"}
+  - {id: night_enabled,   type: bool, restore_value: true, initial_value: "true"}    # night mode (step 8)
+  - {id: night_start_idx, type: int,  restore_value: true, initial_value: "2"}     # 8, 9, 10, 11 PM
+  - {id: night_end_idx,   type: int,  restore_value: true, initial_value: "1"}     # 5, 6, 7, 8 AM
+  - {id: day_brightness,  type: int,  restore_value: true, initial_value: "80"}    # 0-100 (backlight floor 5)
+  - {id: night_brightness, type: int, restore_value: true, initial_value: "15"}    # 0-100 (backlight floor 5)
+  - {id: dim_after_idx,   type: int,  restore_value: true, initial_value: "1"}     # 30 s, 1 min, 2 min, 5 min, never
   - {id: night_active,    type: bool, initial_value: "false"}   # NOT saved; step 8 sets it from the night schedule
 
 script:
@@ -33,8 +51,8 @@ script:
   - id: settings_changed
     then:
       - logger.log:
-          format: "settings: chime=%d every=%s volume=%d night_chime=%d wake=%d night_active=%d"
-          args: ['id(chime_enabled)', '${chime_every_label}', 'id(chime_volume)', 'id(night_chime)', 'id(wake_on_request)', 'id(night_active)']
+          format: "settings: chime=%d every=%s volume=%d night=%d %s-%s night_chime=%d day=%d nightbr=%d dim=%s wake=%d night_active=%d"
+          args: ['id(chime_enabled)', '${chime_every_label}', 'id(chime_volume)', 'id(night_enabled)', '${night_start_label}', '${night_end_label}', 'id(night_chime)', 'id(day_brightness)', 'id(night_brightness)', '${dim_after_label}', 'id(wake_on_request)', 'id(night_active)']
       - script.execute: settings_save
 
   # Globals save to the preferences in their own loop; write them to flash shortly after.
@@ -49,12 +67,53 @@ script:
     then:
       - lambda: 'id(chime_every_idx) = (id(chime_every_idx) + 1) % 6;'
       - script.execute: settings_changed
+  # Steppers: move an option index by delta, stopping at both ends (no wrap).
+  - id: settings_step
+    parameters:
+      name: string        # chime_every | night_start | night_end | dim_after
+      delta: int
+    then:
+      - lambda: |-
+          auto step = [&](int &v, int n) { v = std::max(0, std::min(n - 1, v + delta)); };
+          if (name == "chime_every") step(id(chime_every_idx), 6);
+          else if (name == "night_start") step(id(night_start_idx), 4);
+          else if (name == "night_end") step(id(night_end_idx), 4);
+          else if (name == "dim_after") step(id(dim_after_idx), 5);
+          else ESP_LOGW("settings", "unknown stepper %s", name.c_str());
+      - script.execute: settings_changed
+  # Sliders: set a 0-100 value (no settings_changed here: call it when the drag ends).
+  - id: settings_set
+    parameters:
+      name: string        # chime_volume | day_brightness | night_brightness
+      value: int
+    then:
+      - lambda: |-
+          const int v = std::max(0, std::min(100, value));
+          if (name == "chime_volume") id(chime_volume) = v;
+          else if (name == "day_brightness") id(day_brightness) = v;
+          else if (name == "night_brightness") id(night_brightness) = v;
+          else ESP_LOGW("settings", "unknown slider %s", name.c_str());
+  # Toggles from a switch widget: set to the switch's state.
+  - id: settings_set_bool
+    parameters:
+      name: string        # same names as settings_toggle
+      value: bool
+    then:
+      - lambda: |-
+          bool *p = name == "chime_enabled" ? &id(chime_enabled)
+                  : name == "night_enabled" ? &id(night_enabled)
+                  : name == "night_chime" ? &id(night_chime)
+                  : name == "wake_on_request" ? &id(wake_on_request)
+                  : name == "night_active" ? &id(night_active) : nullptr;
+          if (p) *p = value; else ESP_LOGW("settings", "unknown toggle %s", name.c_str());
+      - script.execute: settings_changed
   - id: settings_toggle
     parameters:
-      name: string        # chime_enabled | night_chime | wake_on_request | night_active
+      name: string        # chime_enabled | night_enabled | night_chime | wake_on_request | night_active
     then:
       - lambda: |-
           if (name == "chime_enabled") id(chime_enabled) = !id(chime_enabled);
+          else if (name == "night_enabled") id(night_enabled) = !id(night_enabled);
           else if (name == "night_chime") id(night_chime) = !id(night_chime);
           else if (name == "wake_on_request") id(wake_on_request) = !id(wake_on_request);
           else if (name == "night_active") id(night_active) = !id(night_active);

@@ -40,6 +40,11 @@ substitutions:
   c_bring_edge: "0x2A5C8F"
   c_bring_ink: "0x6CB4FF"      # card ink, and the On it tile background
   c_on_bring: "0x0A1420"       # icon/text on the On it tile
+  # settings screen
+  c_text_hi: "0xF2F4F5"        # titles, toggle knob, link text
+  c_row: "0x1A1F24"            # rows and tab bar
+  c_control: "0x2A3138"        # stepper buttons, links
+  c_track: "0x3A4248"          # toggle off, slider track
   # "your dogs" tile
   c_mine_in_bg: "0x1E2429"
   c_mine_in_edge: "0x1E2429"
@@ -49,7 +54,7 @@ substitutions:
   c_mine_out_ink: "0x6CB4FF"
 
 font:
-  - {file: "gfonts://Montserrat@700", id: font_700_15, size: 15, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@700", id: font_700_15, size: 15, glyphsets: [GF_Latin_Kernel], glyphs: "·…%›"}   # header title; settings values, links, info
   - {file: "gfonts://Montserrat@600", id: font_600_15, size: 15, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
   - {file: "gfonts://Montserrat@800", id: font_800_34, size: 34, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
   - {file: "gfonts://Montserrat@500", id: font_500_17, size: 17, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
@@ -57,8 +62,13 @@ font:
   - {file: "gfonts://Montserrat@700", id: font_700_12, size: 12, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
   - {file: "gfonts://Montserrat@800", id: font_800_22, size: 22, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
   - {file: "gfonts://Montserrat@700", id: font_700_13, size: 13, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
-  - {file: "gfonts://Montserrat@600", id: font_600_13, size: 13, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@600", id: font_600_13, size: 13, glyphsets: [GF_Latin_Kernel], glyphs: "·…›"}   # footer
   - {file: "gfonts://Montserrat@800", id: font_800_13, size: 13, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}  # header pill
+  # settings screen
+  - {file: "gfonts://Montserrat@700", id: font_700_16, size: 16, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}   # row titles
+  - {file: "gfonts://Montserrat@500", id: font_500_13, size: 13, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}   # row subtitles
+  - {file: "gfonts://Montserrat@800", id: font_800_15, size: 15, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}   # button text
+  - {file: "gfonts://Montserrat@700", id: font_700_22, size: 22, glyphsets: [GF_Latin_Kernel], glyphs: "−+"}   # stepper glyphs
   # debug page
   - {file: "gfonts://Montserrat@500", id: font_500_20, size: 20, glyphsets: [GF_Latin_Kernel], glyphs: "→"}
   - {file: "gfonts://Montserrat@800", id: font_800_72, size: 72, glyphs: "0123456789:"}
@@ -69,3 +79,5 @@ image:
   - {file: ../assets/icons/dog.svg,     id: icon_dog,     resize: 32x32, type: GRAYSCALE, transparency: alpha_channel}
   - {file: ../assets/icons/bell.svg,    id: icon_bell,    resize: 28x28, type: GRAYSCALE, transparency: alpha_channel}
   - {file: ../assets/icons/speaker.svg, id: icon_speaker, resize: 16x16, type: GRAYSCALE, transparency: alpha_channel}
+  - {file: ../assets/icons/chevron-left.svg,  id: icon_chevron_left,  resize: 20x20, type: GRAYSCALE, transparency: alpha_channel}
+  - {file: ../assets/icons/chevron-right.svg, id: icon_chevron_right, resize: 18x18, type: GRAYSCALE, transparency: alpha_channel}

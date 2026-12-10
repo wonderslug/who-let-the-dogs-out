@@ -75,3 +75,4 @@ script:
           event: esphome.dogs_${env}_back_in_minutes
           data:
             minutes: !lambda 'return to_string(minutes);'
+            source: screen

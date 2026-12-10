@@ -18,7 +18,8 @@ globals:
   - {id: their_req_at, type: int, initial_value: "0"}     # epoch (device clock) their_req became 1, 0 when none
   - {id: their_ack_at, type: int, initial_value: "0"}     # epoch their_req became 2, 0 when none
   - {id: our_req_at,  type: int,  initial_value: "0"}      # epoch our_req became 1, 0 when none
-  - {id: api_up,      type: bool, initial_value: "false"}     # HA connected (device: API client; preview: key N)
+  - {id: api_up,      type: bool, initial_value: "false"}     # every connectivity layer up (connectivity_core.yaml)
+  - {id: ha_fresh,    type: bool, initial_value: "false"}     # HA re-sent the states since api_up last came up
   - {id: last_update, type: int,  initial_value: "0"}      # epoch of last change to any of the above
 
 script:

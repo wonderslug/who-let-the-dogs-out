@@ -1,0 +1,980 @@
+# =============================================================================
+# PAGE - settings (Alerts, Night, Screen, Dogs, Wi-Fi tabs)
+# =============================================================================
+# Opened from the sliders button in the main header (settings_open, Alerts tab).
+# Back returns to the main page; so does 2 minutes without touches, and a request
+# alert starting (common/alert.yaml).
+# Local settings live in common/settings_state.yaml (saved on the device); each
+# control writes through its setters (settings_set_bool / settings_step /
+# settings_set), which run settings_changed, which refreshes this page.
+# The Dogs tab is Home Assistant's input_number (back_in_min): a step updates the
+# display at once, sends esphome.dogs_${env}_back_in_minutes 1.5 s after the last
+# press and reverts the display if HA has not matched it 5 s later.
+# The Wi-Fi tab reads wifi_ssid / wifi_rssi / offline_reason (connectivity_core.yaml).
+# Layout: header y 20-60, tab bar y 72-116, rows of 440x68 from y 128 (8 px gaps).
+# Widget YAML for the rows is repetitive on purpose (one block per row).
+# =============================================================================
+
+globals:
+  - {id: settings_tab, type: int, initial_value: "0"}            # 0 Alerts .. 4 Wi-Fi
+  - {id: settings_test_played, type: bool, initial_value: "false"} # "Played once" after Test
+  - {id: dogs_pending_min, type: int, initial_value: "0"}        # value shown while waiting for HA, 0 = none
+
+lvgl:
+  style_definitions:
+    - id: st_row
+      width: 440
+      height: 68
+      radius: 14
+      bg_color: ${c_row}
+      bg_opa: COVER
+      border_width: 0
+      outline_width: 0
+      shadow_width: 0
+      pad_left: 16
+      pad_right: 14
+      pad_top: 0
+      pad_bottom: 0
+    - id: st_tab
+      height: 36
+      radius: 9
+      bg_opa: TRANSP
+      bg_color: ${c_bring_ink}
+      border_width: 0
+      outline_width: 0
+      shadow_width: 0
+      pad_all: 0
+    - id: st_step_btn
+      width: 44
+      height: 44
+      radius: 10
+      bg_color: ${c_control}
+      bg_opa: COVER
+      border_width: 0
+      outline_width: 0
+      shadow_width: 0
+      pad_all: 0
+    - id: st_toggle
+      width: 56
+      height: 32
+      radius: 16
+      bg_color: ${c_track}
+      bg_opa: COVER
+      border_width: 0
+      outline_width: 0
+      shadow_width: 0
+      pad_all: 0
+
+  on_idle:
+    - timeout: 120s
+      then:
+        - if:
+            condition:
+              lvgl.page.is_showing: settings_page
+            then:
+              - logger.log: "settings: 2 min without touches, back to the main page"
+              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+
+  pages:
+    - id: settings_page
+      bg_color: ${c_bg}
+      on_load:
+        - lambda: 'id(settings_test_played) = false;'
+        - script.execute: settings_refresh
+      widgets:
+        # ---- header (y 20-60) ----------------------------------------------
+        - button:
+            id: set_back
+            x: 20
+            y: 20
+            width: 40
+            height: 40
+            radius: 10
+            bg_color: ${c_surface}
+            bg_opa: COVER
+            border_width: 0
+            outline_width: 0
+            shadow_width: 0
+            pad_all: 0
+            on_click:
+              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+            widgets:
+              - image: {src: icon_chevron_left, align: CENTER, image_recolor: "${c_text_hi}", image_recolor_opa: COVER}
+        - label: {x: 72, y: 26, text: "Settings", text_font: font_800_22, text_color: "${c_text_hi}"}
+
+        # ---- tab bar (y 72-116) --------------------------------------------
+        - obj:
+            x: 20
+            y: 72
+            width: 440
+            height: 44
+            radius: 12
+            bg_color: ${c_row}
+            bg_opa: COVER
+            border_width: 0
+            outline_width: 0
+            shadow_width: 0
+            pad_all: 4
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: ROW
+              flex_align_main: START
+              flex_align_cross: CENTER
+              flex_align_track: CENTER
+              pad_column: 4
+            widgets:
+              - button:
+                  id: set_tab0
+                  styles: st_tab
+                  flex_grow: 1
+                  on_click:
+                    - lambda: 'id(settings_tab) = 0;'
+                    - script.execute: settings_refresh
+                  widgets:
+                    - label: {id: set_tab0_lbl, text: "Alerts", align: CENTER, text_font: font_700_13, text_color: "${c_muted}"}
+              - button:
+                  id: set_tab1
+                  styles: st_tab
+                  flex_grow: 1
+                  on_click:
+                    - lambda: 'id(settings_tab) = 1;'
+                    - script.execute: settings_refresh
+                  widgets:
+                    - label: {id: set_tab1_lbl, text: "Night", align: CENTER, text_font: font_700_13, text_color: "${c_muted}"}
+              - button:
+                  id: set_tab2
+                  styles: st_tab
+                  flex_grow: 1
+                  on_click:
+                    - lambda: 'id(settings_tab) = 2;'
+                    - script.execute: settings_refresh
+                  widgets:
+                    - label: {id: set_tab2_lbl, text: "Screen", align: CENTER, text_font: font_700_13, text_color: "${c_muted}"}
+              - button:
+                  id: set_tab3
+                  styles: st_tab
+                  flex_grow: 1
+                  on_click:
+                    - lambda: 'id(settings_tab) = 3;'
+                    - script.execute: settings_refresh
+                  widgets:
+                    - label: {id: set_tab3_lbl, text: "Dogs", align: CENTER, text_font: font_700_13, text_color: "${c_muted}"}
+              - button:
+                  id: set_tab4
+                  styles: st_tab
+                  flex_grow: 1
+                  on_click:
+                    - lambda: 'id(settings_tab) = 4;'
+                    - script.execute: settings_refresh
+                  widgets:
+                    - label: {id: set_tab4_lbl, text: "Wi-Fi", align: CENTER, text_font: font_700_13, text_color: "${c_muted}"}
+
+        # ---- tab panels (rows from y 128) ----------------------------------
+        - obj:
+            id: set_panel0
+            x: 20
+            y: 128
+            width: 440
+            height: 296
+            styles: st_plain
+            scrollable: false
+            hidden: false
+            widgets:
+              - obj:
+                  id: row_chime
+                  x: 0
+                  y: 0
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_chime_title, x: 0, y: 14, text: "Request chime", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_chime_sub, x: 0, y: 36, text: "Sounds when next door asks", text_font: font_500_13, text_color: "${c_muted}"}
+                    - switch:
+                        id: sw_chime
+                        align: RIGHT_MID
+                        styles: st_toggle
+                        indicator:
+                          bg_color: ${c_track}
+                          bg_opa: COVER
+                          radius: 16
+                          checked:
+                            bg_color: ${c_bring_ink}
+                        knob:
+                          bg_color: ${c_text_hi}
+                          bg_opa: COVER
+                          radius: 13
+                          pad_all: -3
+                          shadow_width: 0
+                        on_change:
+                          - script.execute: {id: settings_set_bool, name: chime_enabled, value: !lambda 'return x;'}
+              - obj:
+                  id: row_every
+                  x: 0
+                  y: 76
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_every_title, x: 0, y: 14, text: "Repeat every", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_every_sub, x: 0, y: 36, text: "Until you tap On it", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 186
+                        height: 44
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - button:
+                              id: st_every_minus
+                              x: 0
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: chime_every, delta: -1}
+                              widgets:
+                                - label: {text: "−", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+                          - label: {id: st_every_val, x: 50, align: LEFT_MID, width: 86, text_align: CENTER, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+                          - button:
+                              id: st_every_plus
+                              x: 142
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: chime_every, delta: 1}
+                              widgets:
+                                - label: {text: "+", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+              - obj:
+                  id: row_volume
+                  x: 0
+                  y: 152
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_volume_title, x: 0, y: 14, text: "Volume", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_volume_sub, x: 0, y: 36, text: "Chime loudness", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 182
+                        height: 32
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - slider:
+                              id: sl_volume
+                              align: LEFT_MID
+                              x: 0
+                              width: 130
+                              height: 8
+                              min_value: 0
+                              max_value: 100
+                              value: 0
+                              bg_color: ${c_track}
+                              bg_opa: COVER
+                              radius: 4
+                              pad_all: 0
+                              outline_width: 0
+                              shadow_width: 0
+                              indicator:
+                                bg_color: ${c_bring_ink}
+                                bg_opa: COVER
+                                radius: 4
+                              knob:
+                                bg_color: ${c_text_hi}
+                                bg_opa: COVER
+                                radius: 8
+                                pad_all: 4
+                                shadow_width: 0
+                                outline_width: 0
+                              on_value:
+                                - lambda: |-
+                                    const int v = (int) roundf(x / 5.0f) * 5;            // steps of 5
+                                    lv_label_set_text_fmt(id(sl_volume_val), "%d%%", v);
+                                - script.execute: {id: settings_set, name: chime_volume, value: !lambda 'return (int) roundf(x / 5.0f) * 5;'}
+
+                              on_release:
+                                - lambda: 'lv_slider_set_value(id(sl_volume), id(chime_volume), LV_ANIM_OFF);'
+                                - script.execute: settings_changed
+                          - label: {id: sl_volume_val, align: RIGHT_MID, width: 42, text_align: RIGHT, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+              - obj:
+                  id: row_test
+                  x: 0
+                  y: 228
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_test_title, x: 0, y: 14, text: "Test the chime", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_test_sub, x: 0, y: 36, text: "Plays it once now", text_font: font_500_13, text_color: "${c_muted}"}
+                    - button:
+                        id: btn_test
+                        align: RIGHT_MID
+                        height: 44
+                        width: SIZE_CONTENT
+                        radius: 10
+                        pad_left: 16
+                        pad_right: 16
+                        pad_top: 0
+                        pad_bottom: 0
+                        bg_color: ${c_bring_ink}
+                        bg_opa: COVER
+                        shadow_width: 0
+                        outline_width: 0
+                        on_click:
+                          - lambda: 'id(settings_test_played) = true;'
+                          - script.execute: settings_refresh
+                          - script.execute: chime_play
+                        widgets:
+                          - label: {text: "Play", align: CENTER, text_font: font_800_15, text_color: "${c_on_bring}"}
+        - obj:
+            id: set_panel1
+            x: 20
+            y: 128
+            width: 440
+            height: 296
+            styles: st_plain
+            scrollable: false
+            hidden: true
+            widgets:
+              - obj:
+                  id: row_night
+                  x: 0
+                  y: 0
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_night_title, x: 0, y: 14, text: "Night mode", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_night_sub, x: 0, y: 36, text: "Dims the screen overnight", text_font: font_500_13, text_color: "${c_muted}"}
+                    - switch:
+                        id: sw_night
+                        align: RIGHT_MID
+                        styles: st_toggle
+                        indicator:
+                          bg_color: ${c_track}
+                          bg_opa: COVER
+                          radius: 16
+                          checked:
+                            bg_color: ${c_bring_ink}
+                        knob:
+                          bg_color: ${c_text_hi}
+                          bg_opa: COVER
+                          radius: 13
+                          pad_all: -3
+                          shadow_width: 0
+                        on_change:
+                          - script.execute: {id: settings_set_bool, name: night_enabled, value: !lambda 'return x;'}
+              - obj:
+                  id: row_nstart
+                  x: 0
+                  y: 76
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_nstart_title, x: 0, y: 14, text: "Starts", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_nstart_sub, x: 0, y: 36, text: "Screen dims from", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 186
+                        height: 44
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - button:
+                              id: st_nstart_minus
+                              x: 0
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: night_start, delta: -1}
+                              widgets:
+                                - label: {text: "−", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+                          - label: {id: st_nstart_val, x: 50, align: LEFT_MID, width: 86, text_align: CENTER, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+                          - button:
+                              id: st_nstart_plus
+                              x: 142
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: night_start, delta: 1}
+                              widgets:
+                                - label: {text: "+", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+              - obj:
+                  id: row_nend
+                  x: 0
+                  y: 152
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_nend_title, x: 0, y: 14, text: "Ends", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_nend_sub, x: 0, y: 36, text: "Back to normal at", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 186
+                        height: 44
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - button:
+                              id: st_nend_minus
+                              x: 0
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: night_end, delta: -1}
+                              widgets:
+                                - label: {text: "−", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+                          - label: {id: st_nend_val, x: 50, align: LEFT_MID, width: 86, text_align: CENTER, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+                          - button:
+                              id: st_nend_plus
+                              x: 142
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: night_end, delta: 1}
+                              widgets:
+                                - label: {text: "+", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+              - obj:
+                  id: row_nchime
+                  x: 0
+                  y: 228
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_nchime_title, x: 0, y: 14, text: "Chime at night", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_nchime_sub, x: 0, y: 36, text: "Silent, screen still wakes", text_font: font_500_13, text_color: "${c_muted}"}
+                    - switch:
+                        id: sw_nchime
+                        align: RIGHT_MID
+                        styles: st_toggle
+                        indicator:
+                          bg_color: ${c_track}
+                          bg_opa: COVER
+                          radius: 16
+                          checked:
+                            bg_color: ${c_bring_ink}
+                        knob:
+                          bg_color: ${c_text_hi}
+                          bg_opa: COVER
+                          radius: 13
+                          pad_all: -3
+                          shadow_width: 0
+                        on_change:
+                          - script.execute: {id: settings_set_bool, name: night_chime, value: !lambda 'return x;'}
+        - obj:
+            id: set_panel2
+            x: 20
+            y: 128
+            width: 440
+            height: 296
+            styles: st_plain
+            scrollable: false
+            hidden: true
+            widgets:
+              - obj:
+                  id: row_day
+                  x: 0
+                  y: 0
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_day_title, x: 0, y: 14, text: "Brightness", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_day_sub, x: 0, y: 36, text: "During the day", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 182
+                        height: 32
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - slider:
+                              id: sl_day
+                              align: LEFT_MID
+                              x: 0
+                              width: 130
+                              height: 8
+                              min_value: 0
+                              max_value: 100
+                              value: 0
+                              bg_color: ${c_track}
+                              bg_opa: COVER
+                              radius: 4
+                              pad_all: 0
+                              outline_width: 0
+                              shadow_width: 0
+                              indicator:
+                                bg_color: ${c_bring_ink}
+                                bg_opa: COVER
+                                radius: 4
+                              knob:
+                                bg_color: ${c_text_hi}
+                                bg_opa: COVER
+                                radius: 8
+                                pad_all: 4
+                                shadow_width: 0
+                                outline_width: 0
+                              on_value:
+                                - lambda: |-
+                                    const int v = (int) roundf(x / 5.0f) * 5;            // steps of 5
+                                    lv_label_set_text_fmt(id(sl_day_val), "%d%%", v);
+                                - script.execute: {id: settings_set, name: day_brightness, value: !lambda 'return (int) roundf(x / 5.0f) * 5;'}
+                                - if:
+                                    condition:
+                                      lambda: 'return !id(night_active);'
+                                    then:
+                                      - script.execute: {id: backlight_preview, percent: !lambda 'return (int) roundf(x / 5.0f) * 5;'}
+                              on_release:
+                                - lambda: 'lv_slider_set_value(id(sl_day), id(day_brightness), LV_ANIM_OFF);'
+                                - script.execute: settings_changed
+                          - label: {id: sl_day_val, align: RIGHT_MID, width: 42, text_align: RIGHT, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+              - obj:
+                  id: row_nightbr
+                  x: 0
+                  y: 76
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_nightbr_title, x: 0, y: 14, text: "Night brightness", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_nightbr_sub, x: 0, y: 36, text: "While night mode is on", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 182
+                        height: 32
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - slider:
+                              id: sl_nightbr
+                              align: LEFT_MID
+                              x: 0
+                              width: 130
+                              height: 8
+                              min_value: 0
+                              max_value: 100
+                              value: 0
+                              bg_color: ${c_track}
+                              bg_opa: COVER
+                              radius: 4
+                              pad_all: 0
+                              outline_width: 0
+                              shadow_width: 0
+                              indicator:
+                                bg_color: ${c_bring_ink}
+                                bg_opa: COVER
+                                radius: 4
+                              knob:
+                                bg_color: ${c_text_hi}
+                                bg_opa: COVER
+                                radius: 8
+                                pad_all: 4
+                                shadow_width: 0
+                                outline_width: 0
+                              on_value:
+                                - lambda: |-
+                                    const int v = (int) roundf(x / 5.0f) * 5;            // steps of 5
+                                    lv_label_set_text_fmt(id(sl_nightbr_val), "%d%%", v);
+                                - script.execute: {id: settings_set, name: night_brightness, value: !lambda 'return (int) roundf(x / 5.0f) * 5;'}
+                                - script.execute: {id: backlight_preview, percent: !lambda 'return (int) roundf(x / 5.0f) * 5;'}
+                              on_release:
+                                - lambda: 'lv_slider_set_value(id(sl_nightbr), id(night_brightness), LV_ANIM_OFF);'
+                                - script.execute: settings_changed
+                          - label: {id: sl_nightbr_val, align: RIGHT_MID, width: 42, text_align: RIGHT, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+              - obj:
+                  id: row_dim
+                  x: 0
+                  y: 152
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_dim_title, x: 0, y: 14, text: "Dim after", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_dim_sub, x: 0, y: 36, text: "No touches for", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 186
+                        height: 44
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - button:
+                              id: st_dim_minus
+                              x: 0
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: dim_after, delta: -1}
+                              widgets:
+                                - label: {text: "−", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+                          - label: {id: st_dim_val, x: 50, align: LEFT_MID, width: 86, text_align: CENTER, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+                          - button:
+                              id: st_dim_plus
+                              x: 142
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: settings_step, name: dim_after, delta: 1}
+                              widgets:
+                                - label: {text: "+", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+              - obj:
+                  id: row_wake
+                  x: 0
+                  y: 228
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_wake_title, x: 0, y: 14, text: "Wake on request", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_wake_sub, x: 0, y: 36, text: "Lights up when next door asks", text_font: font_500_13, text_color: "${c_muted}"}
+                    - switch:
+                        id: sw_wake
+                        align: RIGHT_MID
+                        styles: st_toggle
+                        indicator:
+                          bg_color: ${c_track}
+                          bg_opa: COVER
+                          radius: 16
+                          checked:
+                            bg_color: ${c_bring_ink}
+                        knob:
+                          bg_color: ${c_text_hi}
+                          bg_opa: COVER
+                          radius: 13
+                          pad_all: -3
+                          shadow_width: 0
+                        on_change:
+                          - script.execute: {id: settings_set_bool, name: wake_on_request, value: !lambda 'return x;'}
+        - obj:
+            id: set_panel3
+            x: 20
+            y: 128
+            width: 440
+            height: 296
+            styles: st_plain
+            scrollable: false
+            hidden: true
+            widgets:
+              - obj:
+                  id: row_dogs
+                  x: 0
+                  y: 0
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_dogs_title, x: 0, y: 14, text: "Auto back in after", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_dogs_sub, x: 0, y: 36, text: "If you forget to tap Back in", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: 186
+                        height: 44
+                        styles: st_plain
+                        scrollable: false
+                        widgets:
+                          - button:
+                              id: st_dogs_minus
+                              x: 0
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: dogs_minutes_step, delta: -1}
+                              widgets:
+                                - label: {text: "−", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+                          - label: {id: st_dogs_val, x: 50, align: LEFT_MID, width: 86, text_align: CENTER, long_mode: CLIP, text: "-", text_font: font_700_15, text_color: "${c_bring_ink}"}
+                          - button:
+                              id: st_dogs_plus
+                              x: 142
+                              y: 0
+                              styles: st_step_btn
+                              on_click:
+                                - script.execute: {id: dogs_minutes_step, delta: 1}
+                              widgets:
+                                - label: {text: "+", align: CENTER, text_font: font_700_22, text_color: "${c_text_hi}"}
+              - obj:
+                  id: row_shared
+                  x: 0
+                  y: 76
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_shared_title, x: 0, y: 14, text: "Shared with next door", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_shared_sub, x: 0, y: 36, text: "They see when yours are out", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: SIZE_CONTENT
+                        height: 24
+                        styles: st_plain
+                        scrollable: false
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 8
+                        widgets:
+                          - obj: {id: inf_shared_dot, width: 10, height: 10, styles: st_plain, radius: 5, bg_opa: COVER, bg_color: "${c_inside_ink}"}
+                          - label: {id: inf_shared_txt, text: "On", text_font: font_700_15, text_color: "${c_inside_ink}"}
+        - obj:
+            id: set_panel4
+            x: 20
+            y: 128
+            width: 440
+            height: 296
+            styles: st_plain
+            scrollable: false
+            hidden: true
+            widgets:
+              - obj:
+                  id: row_wifi
+                  x: 0
+                  y: 0
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_wifi_title, x: 0, y: 14, text: "Wi-Fi", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_wifi_sub, x: 0, y: 36, text: "-", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: SIZE_CONTENT
+                        height: 24
+                        styles: st_plain
+                        scrollable: false
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 8
+                        widgets:
+                          - obj: {id: inf_wifi_dot, width: 10, height: 10, styles: st_plain, radius: 5, bg_opa: COVER, bg_color: "${c_dim}"}
+                          - label: {id: inf_wifi_txt, text: "Off", text_font: font_700_15, text_color: "${c_dim}"}
+              - obj:
+                  id: row_change
+                  x: 0
+                  y: 76
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_change_title, x: 0, y: 14, text: "Change network", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_change_sub, x: 0, y: 36, text: "Pick another Wi-Fi", text_font: font_500_13, text_color: "${c_muted}"}
+                    - button:
+                        id: lnk_change
+                        align: RIGHT_MID
+                        height: 44
+                        width: SIZE_CONTENT
+                        radius: 10
+                        pad_left: 16
+                        pad_right: 12
+                        pad_top: 0
+                        pad_bottom: 0
+                        bg_color: ${c_control}
+                        bg_opa: COVER
+                        shadow_width: 0
+                        outline_width: 0
+                        opa: 45%                       # does nothing until step 9
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 6
+                        on_click:
+                          - script.execute: wifi_change_network
+                        widgets:
+                          - label: {text: "Choose", text_font: font_700_15, text_color: "${c_text_hi}"}
+                          - image: {src: icon_chevron_right, image_recolor: "${c_text_hi}", image_recolor_opa: COVER}
+              - obj:
+                  id: row_link
+                  x: 0
+                  y: 152
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_link_title, x: 0, y: 14, text: "Link to next door", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_link_sub, x: 0, y: 36, text: "Status updates and requests", text_font: font_500_13, text_color: "${c_muted}"}
+                    - obj:
+                        align: RIGHT_MID
+                        width: SIZE_CONTENT
+                        height: 24
+                        styles: st_plain
+                        scrollable: false
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 8
+                        widgets:
+                          - obj: {id: inf_link_dot, width: 10, height: 10, styles: st_plain, radius: 5, bg_opa: COVER, bg_color: "${c_inside_ink}"}
+                          - label: {id: inf_link_txt, text: "Connected", text_font: font_700_15, text_color: "${c_inside_ink}"}
+              - obj:
+                  id: row_forget
+                  x: 0
+                  y: 228
+                  styles: st_row
+                  scrollable: false
+                  widgets:
+                    - label: {id: row_forget_title, x: 0, y: 14, text: "Forget this Wi-Fi", text_font: font_700_16, text_color: "${c_text_hi}"}
+                    - label: {id: row_forget_sub, x: 0, y: 36, text: "Shows the setup screen", text_font: font_500_13, text_color: "${c_muted}"}
+                    - button:
+                        id: lnk_forget
+                        align: RIGHT_MID
+                        height: 44
+                        width: SIZE_CONTENT
+                        radius: 10
+                        pad_left: 16
+                        pad_right: 12
+                        pad_top: 0
+                        pad_bottom: 0
+                        bg_color: ${c_control}
+                        bg_opa: COVER
+                        shadow_width: 0
+                        outline_width: 0
+                        opa: 45%                       # does nothing until step 9
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 6
+                        on_click:
+                          - script.execute: wifi_forget
+                        widgets:
+                          - label: {text: "Forget", text_font: font_700_15, text_color: "${c_text_hi}"}
+                          - image: {src: icon_chevron_right, image_recolor: "${c_text_hi}", image_recolor_opa: COVER}
+
+script:
+  - id: settings_open
+    then:
+      - lambda: 'id(settings_tab) = 0;'
+      - lvgl.page.show: {id: settings_page, animation: NONE, time: 0ms}
+
+  # Step 9 hooks (the Wi-Fi tab's links are grayed out until then).
+  - id: wifi_change_network
+    then:
+      - logger.log: "settings: Change network (TODO step 9)"
+  - id: wifi_forget
+    then:
+      - logger.log: "settings: Forget this Wi-Fi (TODO step 9)"
+
+  # Dogs: 10/15/20/30/45/60 min. Off-list HA values step to the nearest option.
+  - id: dogs_minutes_step
+    parameters:
+      delta: int
+    then:
+      - lambda: |-
+          static const int OPT[6] = {10, 15, 20, 30, 45, 60};
+          const int cur = id(dogs_pending_min) > 0 ? id(dogs_pending_min) : id(back_in_min);
+          int next = cur;
+          // next option above / below the current value, stopping at 10 and 60
+          if (delta > 0) { next = OPT[5]; for (int o : OPT) if (o > cur) { next = o; break; } }
+          else { next = OPT[0]; for (int i = 5; i >= 0; i--) if (OPT[i] < cur) { next = OPT[i]; break; } }
+          id(dogs_pending_min) = next;
+      - script.execute: settings_refresh
+      - script.execute: dogs_minutes_send
+
+  - id: dogs_minutes_send
+    mode: restart                     # each press restarts the 1.5 s wait
+    then:
+      - delay: 1500ms
+      - logger.log:
+          format: "settings: auto back in -> %d min"
+          args: ['id(dogs_pending_min)']
+      - script.execute:
+          id: ev_back_in_minutes
+          minutes: !lambda 'return id(dogs_pending_min);'
+      - wait_until:
+          condition:
+            lambda: 'return id(back_in_min) == id(dogs_pending_min);'
+          timeout: 5s
+      - if:
+          condition:
+            lambda: 'return id(back_in_min) != id(dogs_pending_min);'
+          then:
+            - logger.log: "settings: HA did not confirm the auto back in time, showing HA's value"
+      - lambda: 'id(dogs_pending_min) = 0;'
+      - script.execute: settings_refresh
+
+  - id: settings_refresh
+    then:
+      - lambda: |-
+          auto set_text = [](lv_obj_t *o, const char *t) {
+            if (strcmp(lv_label_get_text(o), t) != 0) lv_label_set_text(o, t);
+          };
+          auto set_sw = [](lv_obj_t *o, bool on) {
+            if (on) lv_obj_add_state(o, LV_STATE_CHECKED); else lv_obj_remove_state(o, LV_STATE_CHECKED);
+          };
+          auto set_sl = [](lv_obj_t *o, lv_obj_t *lbl, int v) {
+            if (!lv_obj_has_state(o, LV_STATE_PRESSED)) lv_slider_set_value(o, v, LV_ANIM_OFF);
+            lv_label_set_text_fmt(lbl, "%d%%", v);
+          };
+          auto set_info = [](lv_obj_t *dot, lv_obj_t *txt, const char *t, uint32_t c) {
+            lv_obj_set_style_bg_color(dot, lv_color_hex(c), 0);
+            lv_obj_set_style_text_color(txt, lv_color_hex(c), 0);
+            if (strcmp(lv_label_get_text(txt), t) != 0) lv_label_set_text(txt, t);
+          };
+          // tabs
+          lv_obj_t *const TAB[5] = {id(set_tab0), id(set_tab1), id(set_tab2), id(set_tab3), id(set_tab4)};
+          lv_obj_t *const TABL[5] = {id(set_tab0_lbl), id(set_tab1_lbl), id(set_tab2_lbl), id(set_tab3_lbl), id(set_tab4_lbl)};
+          lv_obj_t *const PANEL[5] = {id(set_panel0), id(set_panel1), id(set_panel2), id(set_panel3), id(set_panel4)};
+          const int tab = std::max(0, std::min(4, id(settings_tab)));
+          for (int i = 0; i < 5; i++) {
+            lv_obj_set_style_bg_opa(TAB[i], i == tab ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            lv_obj_set_style_text_color(TABL[i], lv_color_hex(i == tab ? ${c_on_bring} : ${c_muted}), 0);
+            lv_obj_set_hidden(PANEL[i], i != tab);
+          }
+
+          // Alerts
+          set_sw(id(sw_chime), id(chime_enabled));
+          set_text(id(st_every_val), id(chime_every_idx) == 5 ? "Once" : ${chime_every_label});
+          set_sl(id(sl_volume), id(sl_volume_val), id(chime_volume));
+          set_text(id(row_test_sub), id(settings_test_played) ? "Played once" : "Plays it once now");
+
+          // Night
+          set_sw(id(sw_night), id(night_enabled));
+          set_text(id(st_nstart_val), ${night_start_label});
+          set_text(id(st_nend_val), ${night_end_label});
+          set_sw(id(sw_nchime), id(night_chime));
+          set_text(id(row_nchime_sub), id(night_chime) ? "Requests still sound" : "Silent, screen still wakes");
+
+          // Screen
+          set_sl(id(sl_day), id(sl_day_val), id(day_brightness));
+          set_sl(id(sl_nightbr), id(sl_nightbr_val), id(night_brightness));
+          set_text(id(st_dim_val), ${dim_after_label});
+          set_sw(id(sw_wake), id(wake_on_request));
+
+          // Dogs (HA's value, or the one waiting to be sent)
+          const int mins = id(dogs_pending_min) > 0 ? id(dogs_pending_min) : id(back_in_min);
+          char buf[24];
+          if (mins > 0) snprintf(buf, sizeof buf, "%d min", mins); else snprintf(buf, sizeof buf, "--");
+          set_text(id(st_dogs_val), buf);
+
+          // Wi-Fi
+          const bool wifi = id(layer_wifi) && !id(wifi_ssid).empty();
+          set_text(id(row_wifi_sub), wifi ? id(wifi_ssid).c_str() : "Not connected");
+          const int rssi = id(wifi_rssi);
+          if (!wifi) set_info(id(inf_wifi_dot), id(inf_wifi_txt), "Off", ${c_dim});
+          else if (rssi >= -60) set_info(id(inf_wifi_dot), id(inf_wifi_txt), "Strong", ${c_inside_ink});
+          else if (rssi >= -72) set_info(id(inf_wifi_dot), id(inf_wifi_txt), "OK", ${c_req_wait_ink});
+          else set_info(id(inf_wifi_dot), id(inf_wifi_txt), "Weak", ${c_out_ink});
+          static const char *const LINK[4] = {"Connected", "No Wi-Fi", "No secure link", "Not answering"};
+          const int off = std::max(0, std::min(3, id(offline_reason)));
+          set_info(id(inf_link_dot), id(inf_link_txt), LINK[off], off ? ${c_out_ink} : ${c_inside_ink});
+
+  - id: !extend settings_changed
+    then:
+      - script.execute: settings_refresh
+  - id: !extend dogs_changed
+    then:
+      - if:
+          condition:
+            lvgl.page.is_showing: settings_page
+          then:
+            - script.execute: settings_refresh
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lvgl.page.is_showing: settings_page
+          then:
+            - script.execute: settings_refresh

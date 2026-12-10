@@ -3,8 +3,9 @@
 # =============================================================================
 # Uses only main_display (via lvgl), theme ids and the globals from
 # common/dogs_state.yaml. Rows refresh from dogs_changed; the countdown,
-# connectivity and clock refresh every second. "Settings" opens the debug
-# settings page (common/ui/debug_settings.yaml).
+# connectivity and clock refresh every second. "Test" opens the test
+# switches (common/ui/debug_test.yaml), "Network" the connectivity page
+# (common/ui/debug_network.yaml).
 # =============================================================================
 
 lvgl:
@@ -35,9 +36,9 @@ lvgl:
         - label: {id: dbg_conn,   x: 16, y: 350, width: 448, long_mode: CLIP, text: "wifi: - api: -", text_font: font_500_20, text_color: "${c_muted}"}
         - label: {id: dbg_time,   x: 16, y: 378, width: 448, long_mode: CLIP, text: "time: -", text_font: font_500_20, text_color: "${c_muted}"}
         - label: {id: dbg_update, x: 16, y: 406, width: 448, long_mode: CLIP, text: "last_update: -", text_font: font_500_20, text_color: "${c_muted}"}
-        - label: {text: "${env}", align: BOTTOM_MID, y: -14, text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {text: "${env}", x: 284, y: 438, text_font: font_500_20, text_color: "${c_muted}"}
         - button:
-            id: dbg_settings
+            id: dbg_test
             x: 16
             y: 432
             width: 120
@@ -47,11 +48,27 @@ lvgl:
             shadow_width: 0
             on_click:
               - lvgl.page.show:
-                  id: debug_settings_page
+                  id: debug_test_page
                   animation: NONE
                   time: 0ms
             widgets:
-              - label: {text: "Settings", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+              - label: {text: "Test", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            id: dbg_network
+            x: 146
+            y: 432
+            width: 126
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show:
+                  id: debug_network_page
+                  animation: NONE
+                  time: 0ms
+            widgets:
+              - label: {text: "Network", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
         - button:
             id: dbg_back
             x: 360
