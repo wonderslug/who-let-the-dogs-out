@@ -1,0 +1,62 @@
+# =============================================================================
+# LOCAL SETTINGS - saved on the device (restore_value), survive reboots
+# =============================================================================
+# Not from Home Assistant: the neighbor sets these on the screen (debug page for
+# now, the Settings screen in step 7).
+#
+# Change a setting, then run `settings_changed` (or use the setter scripts
+# below): it notifies the UI/alert (hook in with `- id: !extend settings_changed`)
+# and flushes the values to flash after 2 s, so a power cut soon after a change
+# does not lose it.
+#
+# Read helpers (C++ expressions, use inside lambdas):
+#   ${chime_muted}        true when the alert must run silently
+#   ${chime_every_s}      repeat interval in seconds, 0 = once
+#   ${chime_every_label}  "30 s" "45 s" "1 min" "2 min" "5 min" "once"
+# =============================================================================
+
+substitutions:
+  chime_muted: '(!id(chime_enabled) || (id(night_active) && !id(night_chime)))'
+  chime_every_s: '(std::array<int, 6>{30, 45, 60, 120, 300, 0}[(unsigned) id(chime_every_idx) % 6])'
+  chime_every_label: '(std::array<const char *, 6>{"30 s", "45 s", "1 min", "2 min", "5 min", "once"}[(unsigned) id(chime_every_idx) % 6])'
+
+globals:
+  - {id: chime_enabled,   type: bool, restore_value: true, initial_value: "true"}
+  - {id: chime_every_idx, type: int,  restore_value: true, initial_value: "2"}     # 30 s, 45 s, 1 min, 2 min, 5 min, once
+  - {id: chime_volume,    type: int,  restore_value: true, initial_value: "70"}    # 0-100, speaker boards only
+  - {id: night_chime,     type: bool, restore_value: true, initial_value: "false"} # chime during night mode
+  - {id: wake_on_request, type: bool, restore_value: true, initial_value: "true"}
+  - {id: night_active,    type: bool, initial_value: "false"}   # NOT saved; step 8 sets it from the night schedule
+
+script:
+  # Hook: something in the settings changed.
+  - id: settings_changed
+    then:
+      - logger.log:
+          format: "settings: chime=%d every=%s volume=%d night_chime=%d wake=%d night_active=%d"
+          args: ['id(chime_enabled)', '${chime_every_label}', 'id(chime_volume)', 'id(night_chime)', 'id(wake_on_request)', 'id(night_active)']
+      - script.execute: settings_save
+
+  # Globals save to the preferences in their own loop; write them to flash shortly after.
+  - id: settings_save
+    mode: restart
+    then:
+      - delay: 2s
+      - lambda: 'global_preferences->sync();'
+
+  # Setters used by the UI (and the preview keys).
+  - id: settings_cycle_interval
+    then:
+      - lambda: 'id(chime_every_idx) = (id(chime_every_idx) + 1) % 6;'
+      - script.execute: settings_changed
+  - id: settings_toggle
+    parameters:
+      name: string        # chime_enabled | night_chime | wake_on_request | night_active
+    then:
+      - lambda: |-
+          if (name == "chime_enabled") id(chime_enabled) = !id(chime_enabled);
+          else if (name == "night_chime") id(night_chime) = !id(night_chime);
+          else if (name == "wake_on_request") id(wake_on_request) = !id(wake_on_request);
+          else if (name == "night_active") id(night_active) = !id(night_active);
+          else ESP_LOGW("settings", "unknown setting %s", name.c_str());
+      - script.execute: settings_changed

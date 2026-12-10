@@ -1,0 +1,22 @@
+# Dog screen - test environment on the Waveshare ESP32-S3-Touch-LCD-4B.
+# COMPILE-ONLY: the board file has placeholder pins (see boards/waveshare-s3-touch-lcd-4b.yaml).
+# Same ESPHome name as the Guition test device (dog-screen-test); run only one of them.
+substitutions:
+  env: test
+  board: waveshare
+
+packages:
+  board: !include ../boards/waveshare-s3-touch-lcd-4b.yaml
+  base: !include ../common/base.yaml
+  wifi_test: !include ../common/wifi_test.yaml
+  theme: !include ../common/theme.yaml
+  ha: !include ../common/ha.yaml
+  ui_core: !include ../common/ui/lvgl.yaml
+  state: !include ../common/dogs_state.yaml
+  settings: !include ../common/settings_state.yaml
+  display_power: !include ../common/display_power.yaml
+  alert: !include ../common/alert.yaml
+  ui_main: !include ../common/ui/main.yaml
+  ui_main_actions: !include ../common/ui/main_actions.yaml
+  ui_debug: !include ../common/ui/debug.yaml
+  ui_debug_settings: !include ../common/ui/debug_settings.yaml

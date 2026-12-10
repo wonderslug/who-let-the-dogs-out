@@ -5,9 +5,12 @@
 #   1 inside   2 possibly_out   3 out   0 unknown
 #   B toggle their_out (starts a 2-minute out_ends_at when turning on)
 #   F make the next tap fail (HA "does not answer"): checks the 5 s timeout + footer error
-#   N toggle the HA connection (api_up): checks "Not connected to next door"
+#   H toggle the HA connection (api_up): checks "Not connected to next door"
 #   R cycle their_req 0 -> 1 -> 2 -> 0 (their request to us; times stamped)
-#   O cycle our_req 0 -> 1 -> 2 -> 0 (our request to them; going to 1 sets their_out)
+#   O cycle our_req 0 -> 1 -> 2 -> 0 (our request to them; going to 1 sets their_out
+#     and starts the alert)
+#   C cycle the chime interval   M toggle chime_enabled   N toggle night_active
+#   T play the chime once
 #   P run the screenshot sequence (also done by `make shots`)
 # Taps are answered like HA would: Ask -> their_req 1 after 300 ms; On it -> our_req 2
 # after 300 ms; Your dogs flips their_out after 300 ms (out_ends_at = now + 120, and
@@ -121,36 +124,55 @@ script:
       secs: int
       treq: int
       oreq: int
+      settle: int          # ms before the snapshot
       name: string
     then:
       - script.execute: {id: mock_state, status: !lambda 'return status;', out: !lambda 'return out;', secs: !lambda 'return secs;', treq: !lambda 'return treq;', oreq: !lambda 'return oreq;'}
-      - delay: 700ms
+      - delay: !lambda 'return settle;'
       - snapshot.take:
           id: main_display
           filename: !lambda 'return name;'
 
   - id: preview_shots
     then:
-      - script.execute: {id: mock_shot, status: 1, out: false, secs: 0,   treq: 0, oreq: 0, name: "main-inside.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 2, out: false, secs: 0,   treq: 0, oreq: 0, name: "main-possibly.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 0, oreq: 0, name: "main-out.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 846, treq: 0, oreq: 0, name: "main-back-in.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 0, out: false, secs: 0,   treq: 0, oreq: 0, name: "main-unknown.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 2, out: true,  secs: 845, treq: 0, oreq: 0, name: "main-possibly-out.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 1, oreq: 0, name: "main-asked-waiting.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 2, oreq: 0, name: "main-asked-on-it.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 636, treq: 0, oreq: 1, name: "main-bring-in.bmp"}
-      - delay: 1s
-      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 487, treq: 0, oreq: 2, name: "main-bring-in-on-it.bmp"}
-      - delay: 1s
+      - lambda: |-
+          // screenshots use the default settings (the preview keeps changes across runs)
+          id(chime_enabled) = true;
+          id(chime_every_idx) = 2;
+          id(night_active) = false;
+      - script.execute: {id: mock_shot, status: 1, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-inside.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 2, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-possibly.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-out.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 846, treq: 0, oreq: 0, settle: 700, name: "main-back-in.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 0, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-unknown.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 2, out: true,  secs: 845, treq: 0, oreq: 0, settle: 700, name: "main-possibly-out.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 1, oreq: 0, settle: 700, name: "main-asked-waiting.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 2, oreq: 0, settle: 700, name: "main-asked-on-it.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      # first flash of the chime ("on" phase), then the card at rest once the flashes end
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 639, treq: 0, oreq: 1, settle: 100,  name: "main-bring-in-flash.bmp"}
+      - script.wait: mock_shot
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 639, treq: 0, oreq: 1, settle: 2800, name: "main-bring-in.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 487, treq: 0, oreq: 2, settle: 700, name: "main-bring-in-on-it.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
       - script.execute: {id: mock_state, status: 1, out: false, secs: 0, treq: 0, oreq: 0}
 
 binary_sensor:
@@ -170,12 +192,16 @@ binary_sensor:
       - script.execute: dogs_changed
   - {platform: sdl, id: key_f, key: SDLK_f, internal: true, on_press: [{lambda: 'id(mock_fail_next) = true; ESP_LOGI("mock", "next tap will fail");'}]}
   - platform: sdl
-    id: key_n
-    key: SDLK_n
+    id: key_h
+    key: SDLK_h
     internal: true
     on_press:
       - lambda: 'id(api_up) = !id(api_up);'
       - script.execute: dogs_changed
+  - {platform: sdl, id: key_c, key: SDLK_c, internal: true, on_press: [{script.execute: settings_cycle_interval}]}
+  - {platform: sdl, id: key_m, key: SDLK_m, internal: true, on_press: [{script.execute: {id: settings_toggle, name: chime_enabled}}]}
+  - {platform: sdl, id: key_n, key: SDLK_n, internal: true, on_press: [{script.execute: {id: settings_toggle, name: night_active}}]}
+  - {platform: sdl, id: key_test_chime, key: SDLK_t, internal: true, on_press: [{script.execute: chime_play}]}
   - platform: sdl
     id: key_r
     key: SDLK_r

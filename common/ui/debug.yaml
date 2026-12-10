@@ -3,7 +3,8 @@
 # =============================================================================
 # Uses only main_display (via lvgl), theme ids and the globals from
 # common/dogs_state.yaml. Rows refresh from dogs_changed; the countdown,
-# connectivity and clock refresh every second.
+# connectivity and clock refresh every second. "Settings" opens the debug
+# settings page (common/ui/debug_settings.yaml).
 # =============================================================================
 
 lvgl:
@@ -35,6 +36,22 @@ lvgl:
         - label: {id: dbg_time,   x: 16, y: 378, width: 448, long_mode: CLIP, text: "time: -", text_font: font_500_20, text_color: "${c_muted}"}
         - label: {id: dbg_update, x: 16, y: 406, width: 448, long_mode: CLIP, text: "last_update: -", text_font: font_500_20, text_color: "${c_muted}"}
         - label: {text: "${env}", align: BOTTOM_MID, y: -14, text_font: font_500_20, text_color: "${c_muted}"}
+        - button:
+            id: dbg_settings
+            x: 16
+            y: 432
+            width: 120
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show:
+                  id: debug_settings_page
+                  animation: NONE
+                  time: 0ms
+            widgets:
+              - label: {text: "Settings", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
         - button:
             id: dbg_back
             x: 360

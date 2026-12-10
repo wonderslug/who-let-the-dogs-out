@@ -1,0 +1,21 @@
+# =============================================================================
+# DISPLAY POWER - the only place that controls the backlight
+# =============================================================================
+# wake_screen: backlight on at full brightness and restart the idle timer.
+# Step 8 adds dimming and night mode on top of this script; nothing else should
+# switch the backlight. Needs the board's `backlight` light.
+# =============================================================================
+
+globals:
+  - {id: idle_since_ms, type: uint32_t, initial_value: "0"}   # millis() of the last wake
+
+script:
+  - id: wake_screen
+    then:
+      - lambda: |-
+          id(idle_since_ms) = millis();
+          auto call = id(backlight).turn_on();
+          if (id(backlight).get_traits().supports_color_capability(light::ColorCapability::BRIGHTNESS))
+            call.set_brightness(1.0f);
+          call.perform();
+      - logger.log: "wake_screen"

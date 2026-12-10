@@ -1,0 +1,86 @@
+# =============================================================================
+# REQUEST ALERT - chime while next door asks us to bring our dogs in
+# =============================================================================
+# Runs while our_req is 1 (asked), their_out is true and the API is up: exactly
+# when main.yaml shows the "Bring yours in?" card.
+#   start  wake_screen (if wake_on_request), chime now, then every chime interval
+#          (only once with "once")
+#   stop   our_req leaves 1 (On it / HA cleared it), their_out false, API down
+#   muted  (${chime_muted}: chime off, or night without night_chime): the alert
+#          runs silently, no chime_play and no header pill; card and wake still happen.
+#          Unmuting while it runs chimes at once and restarts the interval.
+# The only board call is chime_play (each board provides it; see CLAUDE.md).
+# The pill (hdr_pill in main.yaml) replaces the header clock while chiming.
+# Needs: data layer (our_req, their_out, api_up, dogs_changed), settings_state.yaml,
+# display_power.yaml (wake_screen), main.yaml (hdr_clock, hdr_pill, hdr_pill_text).
+# =============================================================================
+
+globals:
+  - {id: alert_on,    type: bool, initial_value: "false"}
+  - {id: alert_muted, type: bool, initial_value: "false"}   # muted state last seen by alert_check
+
+script:
+  - id: alert_check
+    then:
+      - lambda: |-
+          const bool want = id(our_req) == 1 && id(their_out) && id(api_up);
+          const bool muted = ${chime_muted};
+          const bool was_muted = id(alert_muted);
+          id(alert_muted) = muted;
+          if (want && !id(alert_on)) {
+            id(alert_on) = true;
+            ESP_LOGI("alert", "start: every %s%s", ${chime_every_label}, muted ? " (muted)" : "");
+            if (id(wake_on_request)) id(wake_screen).execute();
+            id(alert_loop).execute();
+          } else if (!want && id(alert_on)) {
+            id(alert_on) = false;
+            id(alert_loop).stop();
+            ESP_LOGI("alert", "stop");
+          } else if (want && was_muted && !muted) {
+            ESP_LOGI("alert", "unmuted: chiming again");
+            id(alert_loop).execute();      // mode restart: chime now, interval from here
+          }
+      - script.execute: alert_pill_update
+
+  # Chime now, then every interval while the alert runs (once: wait for the end).
+  - id: alert_loop
+    mode: restart
+    then:
+      - while:
+          condition:
+            lambda: 'return id(alert_on);'
+          then:
+            - if:
+                condition:
+                  lambda: 'return !${chime_muted};'
+                then:
+                  - script.execute: chime_play
+            - if:
+                condition:
+                  lambda: 'return ${chime_every_s} == 0;'
+                then:
+                  - wait_until:
+                      condition:
+                        lambda: 'return !id(alert_on);'
+                else:
+                  - delay: !lambda 'return ${chime_every_s} * 1000;'
+
+  # Header: pill "Chiming · <interval>" instead of the clock while chiming (not muted).
+  - id: alert_pill_update
+    then:
+      - lambda: |-
+          const bool show = id(alert_on) && !${chime_muted};
+          if (show) {
+            char buf[32];
+            snprintf(buf, sizeof buf, "Chiming · %s", ${chime_every_label});
+            if (strcmp(lv_label_get_text(id(hdr_pill_text)), buf) != 0) lv_label_set_text(id(hdr_pill_text), buf);
+          }
+          lv_obj_set_hidden(id(hdr_pill), !show);
+          lv_obj_set_hidden(id(hdr_clock), show);
+
+  - id: !extend dogs_changed
+    then:
+      - script.execute: alert_check
+  - id: !extend settings_changed
+    then:
+      - script.execute: alert_check

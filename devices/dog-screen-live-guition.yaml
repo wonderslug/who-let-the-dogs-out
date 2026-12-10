@@ -10,6 +10,10 @@ packages:
   ha: !include ../common/ha.yaml
   ui_core: !include ../common/ui/lvgl.yaml
   state: !include ../common/dogs_state.yaml
+  settings: !include ../common/settings_state.yaml
+  display_power: !include ../common/display_power.yaml
+  alert: !include ../common/alert.yaml
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
   ui_debug: !include ../common/ui/debug.yaml
+  ui_debug_settings: !include ../common/ui/debug_settings.yaml

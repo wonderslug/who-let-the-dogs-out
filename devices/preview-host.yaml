@@ -1,6 +1,7 @@
 # Desktop preview: the real UI in an SDL window on the Mac, no device or HA.
 #   make preview     (keys 1/2/3/0 = status, B = their_out, R = their_req, O = our_req, F = next tap fails,
-#                      N = toggle HA connection, P = screenshots; click the tiles)
+#                      C/M/N/T = chime interval / chime on-off / night / test chime,
+#                      H = toggle HA connection, P = screenshots; click the tiles)
 #   make shots       (writes docs/screens/*.png and exits)
 substitutions:
   env: test
@@ -20,6 +21,9 @@ packages:
   board: !include ../boards/host-sdl.yaml
   theme: !include ../common/theme.yaml
   ui_core: !include ../common/ui/lvgl.yaml
+  settings: !include ../common/settings_state.yaml
+  display_power: !include ../common/display_power.yaml
+  alert: !include ../common/alert.yaml
   ui_main: !include ../common/ui/main.yaml
   ui_main_actions: !include ../common/ui/main_actions.yaml
   mock: !include ../common/preview_mock.yaml
@@ -27,7 +31,7 @@ packages:
 script:
   - id: preview_idle
     then:
-      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, N connection, P shots"
+      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, H connection, C interval, M chime on/off, N night, T chime, P shots"
   - id: preview_auto
     then:
       - delay: 2s

@@ -1,0 +1,56 @@
+# =============================================================================
+# VISUAL CHIME - chime_play for boards without a speaker (has_speaker "false")
+# =============================================================================
+# Included by the board package (boards/guition-4848s040.yaml, boards/host-sdl.yaml).
+# Flashes the whole main status card ${chime_flashes} times (${chime_flash_ms} ms on, ${chime_flash_ms} ms off):
+#   on   card filled ${c_bring_ink}, border ${c_bring_ink}, title/subtitle ${c_on_bring},
+#        icon tile ${c_on_bring} with a ${c_bring_ink} dog (the On it tile's look)
+#   off  the card's own colours (card_bg / card_edge / card_ink from main.yaml)
+# and ends on the card's own colours. mode restart: a new chime restarts the flashing
+# instead of stacking a second one. If the card is restyled meanwhile (card_gen
+# changes, e.g. On it), the flashing stops at once and the new card keeps its look.
+# Needs main.yaml (card, card_tile, card_icon, card_title, card_sub, card_* globals).
+# =============================================================================
+
+substitutions:
+  chime_flashes: "6"        # number of flashes per chime
+  chime_flash_ms: "200"     # on time = off time
+
+globals:
+  - {id: chime_flash_gen,  type: int, initial_value: "0"}
+  - {id: chime_flash_step, type: int, initial_value: "0"}
+
+script:
+  - id: chime_play
+    mode: restart
+    then:
+      - logger.log: "chime"
+      # Let the UI settle first: an alert starts from dogs_changed, and main_refresh may
+      # restyle the card (to "Bring yours in?") later in that same pass.
+      - delay: 20ms
+      - lambda: |-
+          id(chime_flash_gen) = id(card_gen);
+          id(chime_flash_step) = 0;
+      - repeat:
+          count: !lambda 'return ${chime_flashes} * 2;'
+          then:
+            - lambda: |-
+                const int n = id(chime_flash_step)++;
+                if (id(card_gen) != id(chime_flash_gen)) {         // card restyled: leave it alone,
+                  lv_obj_set_style_text_color(id(card_sub), lv_color_hex(${c_body}), 0);  // except the subtitle
+                  return;                                          // (main_refresh never sets its colour)
+                }
+                const bool on = (n % 2 == 0);
+                const uint32_t bg   = on ? ${c_bring_ink} : id(card_bg);
+                const uint32_t edge = on ? ${c_bring_ink} : id(card_edge);
+                const uint32_t text = on ? ${c_on_bring} : id(card_ink);
+                const uint32_t sub  = on ? ${c_on_bring} : ${c_body};
+                const uint32_t tile = on ? ${c_on_bring} : id(card_edge);
+                const uint32_t icon = on ? ${c_bring_ink} : id(card_ink);
+                lv_obj_set_style_bg_color(id(card), lv_color_hex(bg), 0);
+                lv_obj_set_style_border_color(id(card), lv_color_hex(edge), 0);
+                lv_obj_set_style_text_color(id(card_title), lv_color_hex(text), 0);
+                lv_obj_set_style_text_color(id(card_sub), lv_color_hex(sub), 0);
+                lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(tile), 0);
+                lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(icon), 0);
+            - delay: ${chime_flash_ms}ms

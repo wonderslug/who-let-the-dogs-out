@@ -2,7 +2,8 @@
 # BOARD - desktop preview (ESPHome host platform + SDL window, 480x480)
 # =============================================================================
 # Not hardware: lets the UI run in a window on the Mac. Provides the standard
-# ids (main_display, main_touch, backlight, chime) so common/ui/ works as-is.
+# ids (main_display, main_touch, backlight, chime_play) so common/ui/ works as-is.
+# chime_play is the visual chime, as on the Guition.
 # Mouse clicks act as touch.
 # =============================================================================
 
@@ -40,7 +41,5 @@ output:
     write_action:
       - logger.log: "backlight (preview: no-op)"
 
-script:
-  - id: chime
-    then:
-      - logger.log: "chime (preview: no sound)"
+packages:
+  chime: !include ../common/chime_visual.yaml

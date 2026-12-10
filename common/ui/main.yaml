@@ -5,12 +5,20 @@
 # our_req and their *_at times) and a time
 # source (ha_time, falling back to sntp_time). main_refresh sets every style
 # and text; it runs from dogs_changed and from a 1-second interval (clock and
-# countdown). Long-pressing the header clock opens the debug page.
+# countdown). Long-pressing the header clock (or the chiming pill) opens the debug page.
 #
 # Layout: absolute positions for the four rows (header 20-56, card 70-300,
 # buttons 314-426, footer 440-460), flex inside the card and the two tiles.
 # Uses fonts/colors/icons from common/theme.yaml and only the standard ids.
 # =============================================================================
+
+globals:
+  # Card colours main_refresh last set, and a counter bumped on every restyle
+  # (common/chime_visual.yaml flashes the card and restores these).
+  - {id: card_bg,   type: uint32_t, initial_value: "0"}
+  - {id: card_edge, type: uint32_t, initial_value: "0"}
+  - {id: card_ink,  type: uint32_t, initial_value: "0"}
+  - {id: card_gen,  type: int,      initial_value: "0"}
 
 lvgl:
   style_definitions:
@@ -63,6 +71,46 @@ lvgl:
                         id: debug_page
                         animation: NONE
                         time: 0ms
+              # "Chiming · 1 min" pill: replaces the clock while the alert chimes
+              # (shown/hidden and filled in by common/alert.yaml).
+              - obj:
+                  id: hdr_pill
+                  hidden: true
+                  align: RIGHT_MID
+                  x: -46
+                  width: SIZE_CONTENT
+                  height: 28
+                  styles: st_plain
+                  radius: 14
+                  pad_left: 10
+                  pad_right: 10
+                  bg_opa: COVER
+                  bg_color: ${c_bring_ink}
+                  scrollable: false
+                  clickable: true
+                  ext_click_area: 6
+                  on_long_press:
+                    - lvgl.page.show:
+                        id: debug_page
+                        animation: NONE
+                        time: 0ms
+                  layout:
+                    type: flex
+                    flex_flow: ROW
+                    flex_align_main: START
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 6
+                  widgets:
+                    - image:
+                        src: icon_speaker
+                        image_recolor: ${c_on_bring}
+                        image_recolor_opa: COVER
+                    - label:
+                        id: hdr_pill_text
+                        text: "Chiming · 1 min"
+                        text_font: font_800_13
+                        text_color: ${c_on_bring}
               - obj:
                   id: hdr_settings
                   align: RIGHT_MID
@@ -359,6 +407,10 @@ script:
           };
 
           lv_obj_set_style_bg_color(id(card), lv_color_hex(cs.bg), 0);
+          id(card_bg) = cs.bg;
+          id(card_edge) = cs.edge;
+          id(card_ink) = cs.ink;
+          id(card_gen)++;
           lv_obj_set_style_border_color(id(card), lv_color_hex(cs.edge), 0);
           lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(cs.edge), 0);
           lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(cs.ink), 0);

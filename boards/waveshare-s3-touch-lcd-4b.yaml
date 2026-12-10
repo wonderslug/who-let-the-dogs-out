@@ -1,15 +1,23 @@
 # =============================================================================
-# BOARD - Waveshare ESP32-S3-Touch-LCD-4B  (STUB - not buildable yet)
+# BOARD - Waveshare ESP32-S3-Touch-LCD-4B  (COMPILE-ONLY STUB - DO NOT FLASH)
 # =============================================================================
-# Must provide the same ids as the Guition board:
-#   main_display, main_touch, backlight, chime
-# TODO: esp32 board/flash_size/psram (verify module variant)
-# TODO: i2c bus + tca9554 IO expander (LCD reset, touch reset, backlight enable)
-# TODO: 480x480 RGB panel (confirm controller; likely st7701s via mipi_rgb)
-# TODO: touchscreen (confirm GT911 vs other) -> id main_touch
-# TODO: backlight light -> id backlight
+# Provides the same ids as the Guition board so the shared UI builds:
+#   main_display, main_touch, backlight, chime_play
+#
+# Confirmed (Waveshare wiki): ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB PSRAM),
+# ST7701 480x480 RGB panel, GT911 touch (I2C), TCA9554 IO expander, AXP2101 PMIC,
+# ES8311 codec (speaker), ES7210 mic ADC, PCF85063 RTC, QMI8658 IMU.
+#
+# NOT confirmed: every GPIO below. The display uses ESPHome's WAVESHARE-4-480X480
+# preset (the older 4" board); i2c, spi and backlight pins are PLACEHOLDERS picked
+# only so they do not clash with it. Take the real pins from the schematic
+# (files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B/ESP32-S3-Touch-LCD-4B.pdf) or the
+# demo pin_config before flashing.
+# TODO: verify PSRAM mode (octal assumed for N16R8)
+# TODO: tca9554 IO expander (LCD reset, touch reset, speaker amp enable on EXIOx?)
+# TODO: ST7701 init bus: direct GPIO or through the expander?
+# TODO: backlight: schematic shows a BL net into the AP3032 LED driver CTRL pin
 # TODO: AXP2101 power management
-# TODO: es8311 audio_dac + i2s_audio + speaker; chime plays a tone
 # =============================================================================
 
 substitutions:
@@ -17,4 +25,76 @@ substitutions:
   screen_width: "480"
   screen_height: "480"
 
-# TODO: script id chime (speaker.play / rtttl)
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+
+psram:
+  mode: octal              # UNVERIFIED
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0
+
+i2c:
+  sda: GPIO15              # PLACEHOLDER
+  scl: GPIO7               # PLACEHOLDER
+
+spi:
+  - id: lcd_spi            # ST7701 init bus, PLACEHOLDER pins
+    clk_pin: GPIO2
+    mosi_pin: GPIO1
+
+display:
+  - platform: mipi_rgb
+    model: WAVESHARE-4-480X480   # preset for the older 4" board; UNVERIFIED for the 4B
+    id: main_display
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: gt911
+    id: main_touch
+    display: main_display
+    update_interval: 16ms
+
+output:
+  - platform: ledc
+    pin: GPIO4               # PLACEHOLDER
+    id: backlight_pwm
+    frequency: 150Hz
+    min_power: 0.01
+    zero_means_zero: true
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    id: backlight
+    name: Backlight
+    entity_category: config
+    restore_mode: RESTORE_DEFAULT_ON
+    default_transition_length: 0s
+
+script:
+  # TODO: audio chime. Planned route:
+  #   i2s_audio (MCLK/BCLK/LRCLK/DOUT from the schematic's I2S_* nets)
+  #   -> audio_dac: es8311 on the I2C bus (the AUDIO_SDA/AUDIO_SCL nets)
+  #   -> speaker: platform i2s_audio, dac_type external, audio_dac: es8311
+  #   -> media_player: platform speaker (or speaker.play of raw PCM) playing a short
+  #      chime clip from assets/sounds/ (e.g. chime.flac, ~1 s, 16 kHz mono) embedded
+  #      as a media file
+  #   Before playing: enable the speaker amplifier (PA, probably a TCA9554 EXIO pin)
+  #   and set the volume: audio_dac.set_volume / media_player volume = chime_volume / 100.
+  #   Keep mode: restart so repeated chimes never stack; play asynchronously.
+  - id: chime_play
+    mode: restart
+    then:
+      - logger.log:
+          format: "chime (speaker TODO, volume %d)"
+          args: ['id(chime_volume)']

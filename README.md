@@ -25,7 +25,8 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
 ## Desktop preview
 
     make preview    # SDL window on the Mac (brew install sdl2); keys 1/2/3/0 status, B their_out,
-                    # R cycle their_req, O cycle our_req, F fail next tap, N toggle HA connection;
+                    # R cycle their_req, O cycle our_req (O to 1 starts the alert), F fail next tap,
+                    # H toggle HA connection, C chime interval, M chime on/off, N night, T test chime;
                     # the tiles are clickable (mock answers after 300 ms)
     make shots      # writes docs/screens/*.png (compare with docs/mockups/ via scripts/compare.py)
 
@@ -34,8 +35,10 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
 
 ## Layout
 
-    boards/    hardware only; each provides main_display, main_touch, backlight, chime (host-sdl = desktop preview)
-    common/    base, ha entities/events, theme, ui/ (one file per page)
+    boards/    hardware only; each provides main_display, main_touch, backlight, chime_play (host-sdl = desktop preview)
+    common/    base, ha entities/events, data layer, settings_state (local saved settings), alert (request
+               chime), display_power (wake_screen), chime_visual (chime_play without a speaker), theme,
+               ui/ (one file per page)
     devices/   entry points: dog-screen-<env>-<board>.yaml (sets env + board)
 
 - `env` substitution drives names: devices `dog-screen-${env}`, HA entities `dogs_${env}_*`,
@@ -55,10 +58,11 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
     scripts/ha traces automation.dogs_test_neighbor_events 3   # last traces + event data
     scripts/test-step3.sh       # guided tap test of the two main-screen buttons
     scripts/test-step4.sh       # guided test of the request states (Ask, On it, expiry)
+    scripts/test-step5.sh       # guided test of the request alert (reads the device log for chimes)
 
 ## Boards
 
 | Board | Status |
 |---|---|
-| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons and request states + debug page (long-press the clock) |
-| Waveshare ESP32-S3-Touch-LCD-4B | stub with TODOs |
+| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons, request states and request alert (visual chime) + debug page with settings (long-press the clock) |
+| Waveshare ESP32-S3-Touch-LCD-4B | compile-only stub (`make build DEVICE=dog-screen-test-waveshare`): placeholder pins, chime_play TODO (ES8311 speaker) |

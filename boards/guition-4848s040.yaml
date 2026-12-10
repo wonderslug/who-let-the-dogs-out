@@ -3,7 +3,8 @@
 # =============================================================================
 # Hardware only. Provides the standard ids the UI relies on:
 #   main_display (display), main_touch (touchscreen), backlight (light),
-#   chime (script). No speaker on this board.
+#   chime_play (script). No speaker on this board: chime_play is the visual
+#   chime from common/chime_visual.yaml (flashes the status card).
 # Pins and sdkconfig follow espcontrol's devices/guition-esp32-s3-4848s040.
 # =============================================================================
 
@@ -86,8 +87,6 @@ light:
     restore_mode: RESTORE_DEFAULT_ON
     default_transition_length: 0s
 
-script:
-  # No speaker: chime is a no-op. (Could flash the screen instead.)
-  - id: chime
-    then:
-      - logger.log: "chime (no speaker on this board)"
+# No speaker: chime_play is the visual chime.
+packages:
+  chime: !include ../common/chime_visual.yaml
