@@ -4,10 +4,8 @@
 # The logic (delay, offline_reason, api_up) is in connectivity_core.yaml; this file
 # only fills in connectivity_read and re-checks at once on API connect/disconnect.
 #   wifi    the wifi.connected condition
-#   tunnel  always up while has_wireguard is "false".
-#           TODO step 10: when has_wireguard is "true", use the WireGuard peer state:
-#             - if: {condition: wireguard.peer_online, then: [lambda: 'id(layer_tunnel) = true;']}
-#           (needs the wireguard component, so it cannot be written here yet)
+#   tunnel  up here; with has_wireguard "true" common/wireguard.yaml (included after this
+#           file) overrides it with the WireGuard link state
 #   ha      the api.connected condition, counting only clients that subscribed to
 #           states (Home Assistant; an `esphome logs` client does not count)
 # =============================================================================
@@ -20,7 +18,7 @@ script:
     then:
       - lambda: |-
           id(layer_wifi) = false;
-          id(layer_tunnel) = true;      // no tunnel yet (has_wireguard: ${has_wireguard})
+          id(layer_tunnel) = true;      // common/wireguard.yaml overrides this when has_wireguard is "true"
           id(layer_ha) = false;
       - if:
           condition: wifi.connected

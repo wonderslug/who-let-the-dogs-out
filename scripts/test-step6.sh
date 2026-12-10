@@ -4,12 +4,12 @@
 # You tap and look at the screen; this script reads the device log (esphome logs, in the
 # background) to time the offline delay and see the offline_reason changes, and asks HA
 # (scripts/ha) for the dog states. Simulations: long-press the clock -> Network -> "Simulate ...".
-# Needs the Guition test device (dogs_test_*, dog-screen-test.local).
+# Needs the Guition test device (dogs_test_*; reached at 10.8.10.3 through the tunnel, HOST= to override).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
 DEVICE=${DEVICE:-dog-screen-test-guition}
-HOST=${HOST:-dog-screen-test.local}
+HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=dog-screen-test.local for a WG=0 bench build
 LOG=$(mktemp -t dogs-step6-log)
 SW=input_boolean.dogs_test_neighbor_out
 OUR=input_select.dogs_test_our_request
@@ -96,7 +96,7 @@ pause "Tap 'Simulate HA down' (it turns ON), then press Enter and go back to the
 echo "   waiting for the offline screen (30 s)"
 expect_delay "$M" ha
 expect_no_log "$M" "offline_reason none -> (wifi|tunnel)" "no other layer reported"
-check_screen "'No connection' / 'Next door's system isn't answering.', pills Wi-Fi green + Next door orange (no Secure link pill), footer 'Link is up · waiting for next door…', and no 'Checking…' card before it?"
+check_screen "'No connection' / 'Next door's system isn't answering.', pills Wi-Fi green + Secure link green + Next door orange (WG=0 build: no Secure link pill), footer 'Link is up · waiting for next door…', and no 'Checking…' card before it?"
 M=$(mark)
 pause "Network page: tap 'Simulate HA down' off, then go back to the main screen"
 expect_log "$M" "offline_reason ha -> none" 10 "recovered at once"
@@ -106,7 +106,7 @@ say "2. Simulated Wi-Fi outage"
 M=$(mark)
 pause "Network page: tap 'Simulate Wi-Fi down' on, then go back to the main screen"
 expect_delay "$M" wifi
-check_screen "'This screen isn't on your Wi-Fi.', Wi-Fi orange, Next door grey, footer 'Check your router, or Settings › Wi-Fi'?"
+check_screen "'This screen isn't on your Wi-Fi.', Wi-Fi orange, Secure link and Next door grey, footer 'Check your router, or Settings › Wi-Fi'?"
 M=$(mark)
 pause "Network page: 'Simulate Wi-Fi down' off, then back to the main screen"
 expect_log "$M" "offline_reason wifi -> none" 10 "recovered at once"

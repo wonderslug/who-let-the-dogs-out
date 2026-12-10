@@ -1,0 +1,105 @@
+# =============================================================================
+# FIREWALL PROBE - test builds only (devices/dog-screen-test-*.yaml, with has_wireguard "true")
+# =============================================================================
+# "Probe network" on the debug Tunnel page (common/ui/debug_tunnel.yaml, extended here) tries
+# a TCP connection, through the tunnel, to each target in turn (2 s timeout each):
+#   ${ha_ip}:8123 (HA web), ${ha_ip}:22 (SSH), ${wg_router_ip}:443 (pfSense web UI),
+#   ${probe_lan_host}:${probe_lan_port} (another LAN host)
+# and shows "blocked" (no answer), "blocked (refused)" (a reset: a reject rule, or the port is
+# closed on the host), "OPEN" or "error". With pfSense's default-deny rules all should be blocked.
+# Home Assistant -> device on 6053 still works: HA opens that connection, not the device.
+#
+# The socket binds to the tunnel address (${wg_address}), so lwIP's source routing sends it
+# into the tunnel; the probe only runs while the secure link is up (otherwise lwIP would fall
+# back to Wi-Fi and the result would say nothing about pfSense).
+# The device only sends tunnel packets to its allowed IPs, so test builds also allow the router
+# and the LAN host (below); otherwise those two would never leave the device and "blocked" would
+# test the device, not pfSense. Live builds allow only ha_ip and admin_ip (common/wireguard.yaml).
+# The live device files do not include this file.
+# =============================================================================
+
+esphome:
+  includes:
+    - ../common/wireguard_probe.h
+
+wireguard:
+  peer_allowed_ips:               # added to common/wireguard.yaml's ha_ip / admin_ip (test builds only)
+    - ${wg_router_ip}/32
+    - ${probe_lan_host}/32
+
+globals:
+  - {id: probe_i,    type: int, initial_value: "-1"}  # target being probed
+  - {id: probe_res,  type: int, initial_value: "0"}   # dogs_probe::Result, PENDING while in flight, -1 skipped
+  - {id: probe_text, type: std::string, initial_value: '"Not run yet"'}
+
+substitutions:
+  probe_hosts: '{"${ha_ip}", "${ha_ip}", "${wg_router_ip}", "${probe_lan_host}"}'
+  probe_ports: '{8123, 22, 443, ${probe_lan_port}}'
+
+lvgl:
+  pages:
+    - id: !extend debug_tunnel_page
+      widgets:
+        - button:
+            id: dbgt_probe_btn
+            x: 16
+            y: 272
+            width: 220
+            height: 40
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - script.execute: wg_probe_run
+            widgets:
+              - label: {text: "Probe network", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - label:
+            id: dbgt_probe
+            x: 16
+            y: 320
+            width: 448
+            long_mode: CLIP
+            text: "-"
+            text_font: font_500_20
+            text_color: ${c_text}
+
+script:
+  - id: !extend dbg_tunnel_refresh_more
+    then:
+      - lambda: 'lv_label_set_text(id(dbgt_probe), id(probe_text).c_str());'
+
+  - id: wg_probe_run
+    mode: single
+    then:
+      - lambda: |-
+          id(probe_text) = "Probing...\n";
+          id(probe_i) = -1;
+      - repeat:
+          count: 4
+          then:
+            - lambda: |-
+                static const char *const HOST[4] = ${probe_hosts};
+                static const uint16_t PORT[4] = ${probe_ports};
+                const int i = ++id(probe_i);
+                if (!id(layer_tunnel)) id(probe_res) = -1;   // lwIP would fall back to Wi-Fi
+                else id(probe_res) = dogs_probe::start("${wg_address}", HOST[i], PORT[i]);
+            - wait_until:
+                condition:
+                  lambda: |-
+                    if (id(probe_res) != dogs_probe::PENDING) return true;
+                    id(probe_res) = dogs_probe::poll(2000);
+                    return id(probe_res) != dogs_probe::PENDING;
+                timeout: 3s
+            - lambda: |-
+                static const char *const HOST[4] = ${probe_hosts};
+                static const uint16_t PORT[4] = ${probe_ports};
+                const int i = id(probe_i);
+                if (i == 0) id(probe_text).clear();
+                std::string t;
+                if (id(probe_res) < 0) t = "skipped (link down)";
+                else if (id(probe_res) == dogs_probe::FAILED) t = str_sprintf("error %d", dogs_probe::last_errno());
+                else t = dogs_probe::text((dogs_probe::Result) id(probe_res));   // PENDING here = no answer: poll timed out
+                if (id(probe_res) == dogs_probe::PENDING) { dogs_probe::close_(); t = "blocked"; }
+                id(probe_text) += str_sprintf("%s:%u  %s\n", HOST[i], PORT[i], t.c_str());
+                ESP_LOGI("probe", "%s:%u -> %s", HOST[i], PORT[i], t.c_str());
+      - lambda: 'ESP_LOGI("probe", "done");'

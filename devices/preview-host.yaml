@@ -7,7 +7,7 @@
 substitutions:
   env: test
   board: host
-  has_wireguard: "true"     # preview only: show all three check pills (no tunnel until step 10)
+  has_wireguard: "true"     # show all three check pills, as on devices (no real tunnel in the preview)
   offline_delay: "3"        # seconds; the device uses 30
   states_wait: "1"
   ap_ssid: "DogStatus-Setup"  # as on live devices (the setup screen shows it)

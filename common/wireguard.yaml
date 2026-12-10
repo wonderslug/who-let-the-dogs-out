@@ -1,0 +1,121 @@
+# =============================================================================
+# WIREGUARD - the secure link to the pfSense router (devices with has_wireguard: "true")
+# =============================================================================
+# Included by devices/dog-screen-*.yaml only while has_wireguard is "true" (the device file
+# picks common/wireguard_off.yaml otherwise: `make ... WG=0`). The device file sets:
+#   wg_address      the env's tunnel IP (test 10.8.10.3, live 10.8.10.2)
+#   wg_private_key  !secret wg_private_key_<env>
+#   wg_psk          !secret wg_psk_<env>
+#   ha_ip           !secret ha_ip    (Home Assistant's LAN IP)
+#   admin_ip        !secret admin_ip (the Mac that runs make ota / make logs)
+# These two /32s are the only allowed IPs: the device accepts tunnel traffic from nothing else.
+# Endpoint, port and the pfSense public key are secrets shared by both envs.
+#
+# - reboot_timeout 0s: an outage at our end must not reboot the neighbor's screen; the
+#   secure-link layer (connectivity_core.yaml, offline_reason 2) reports it instead.
+# - require_connection_to_proceed false: boot does not wait for the tunnel.
+# - time_id sntp_time: the tunnel needs a valid clock before Home Assistant is reachable,
+#   and HA is only reachable through the tunnel (ha_time stays as the second source).
+# - wifi use_address = tunnel IP: `make ota` / `make logs` go through the tunnel
+#   (ADDR=<lan ip or name.local> for bench work). Needs admin_ip below.
+# - Routing: Home Assistant opens the API connection to ${wg_address}; lwIP's source-based
+#   routing sends the replies back through the tunnel. Nothing on the device opens
+#   connections to the LAN (the test-only firewall probe binds to the tunnel address).
+#
+# layer_tunnel (connectivity_core.yaml) = keys valid (wireguard.peer_online) AND the router
+# was heard (an authenticated packet or handshake) within ${wg_dead_after} s. After
+# ${wg_poke_after} s of silence the device asks for a new handshake (wireguard_link.h), so
+# an idle tunnel is re-checked and a dead router shows up in ~${wg_dead_after} s instead of
+# the up to 180 s that peer_online alone takes. The usual ${offline_delay} s offline delay
+# then applies on top; recovery is instant (the first answered handshake).
+# While the link is down (and Wi-Fi is up) the DNS cache is cleared every 30 s, in step with
+# the component's own 30 s reconnect, so the endpoint name is looked up again: at home it
+# resolves to pfSense's LAN address (split DNS), elsewhere to the public IP, and lwIP would
+# otherwise keep the old answer for its whole TTL (up to an hour) after the screen moves.
+# Must come after common/connectivity.yaml in the device's packages (it overrides that
+# file's layer_tunnel = true).
+#
+# The debug page for the tunnel is common/ui/debug_tunnel.yaml; the device files include it
+# after the other pages (LVGL opens the first page in the list at boot: that must be main_page).
+# =============================================================================
+
+substitutions:
+  wg_poke_after: "12"       # s of silence before asking the router for a handshake
+  wg_dead_after: "25"       # s of silence before the secure link counts as down
+  wg_endpoint_host: !secret wg_endpoint
+  wg_peer_port: !secret wg_port
+
+esphome:
+  includes:
+    - ../common/wireguard_link.h
+
+wireguard:
+  id: wg
+  time_id: sntp_time
+  address: ${wg_address}
+  netmask: 255.255.255.255
+  private_key: ${wg_private_key}
+  peer_endpoint: ${wg_endpoint_host}
+  peer_port: ${wg_peer_port}
+  peer_public_key: !secret wg_peer_public_key
+  peer_preshared_key: ${wg_psk}
+  peer_allowed_ips:
+    - ${ha_ip}/32
+    - ${admin_ip}/32
+  peer_persistent_keepalive: 25s
+  reboot_timeout: 0s
+  require_connection_to_proceed: false
+
+wifi:
+  use_address: ${wg_address}
+  on_connect:
+    # The tunnel needs the clock: ask sntp at once instead of after its boot-time backoff.
+    - lambda: |-
+        if (!id(sntp_time).now().is_valid()) {
+          dogs_wg::kick_sntp();
+          ESP_LOGI("tunnel", "Wi-Fi up, clock not set: sntp asked now");
+        }
+
+globals:
+  - {id: wg_keys,       type: bool,     initial_value: "false"}  # wireguard.peer_online (a session key is valid)
+  - {id: wg_heard_ms,   type: int,      initial_value: "-1"}     # ms since the router was heard, -1 never
+  - {id: wg_hs_ms,      type: int,      initial_value: "-1"}     # ms since the last handshake, -1 none
+  - {id: wg_endpoint,   type: std::string, initial_value: '"-"'} # router's outer ip:port as seen
+  - {id: wg_up_at_ms,   type: uint32_t, initial_value: "0"}      # millis() when the link first came up
+  - {id: ha_up_at_ms,   type: uint32_t, initial_value: "0"}      # millis() when HA first connected
+
+script:
+  - id: !extend connectivity_read
+    then:
+      - lambda: |-
+          const auto l = dogs_wg::read(${wg_poke_after} * 1000UL);
+          const bool keys = id(wg).is_peer_up();
+          id(wg_keys) = keys;
+          id(wg_heard_ms) = l.heard ? (int) l.heard_ago_ms : -1;
+          id(wg_hs_ms) = l.handshake ? (int) l.handshake_ago_ms : -1;
+          if (l.netif) id(wg_endpoint) = l.endpoint;
+          const bool up = keys && l.heard && l.heard_ago_ms < ${wg_dead_after} * 1000UL;
+          static bool last = false;
+          if (up != last) {
+            last = up;
+            if (up) ESP_LOGI("tunnel", "secure link up (handshake %d s ago, endpoint %s)",
+                             id(wg_hs_ms) / 1000, id(wg_endpoint).c_str());
+            else ESP_LOGW("tunnel", "secure link down (keys %s, router silent for %s s)", keys ? "valid" : "none",
+                          l.heard ? to_string(l.heard_ago_ms / 1000).c_str() : "-");
+          }
+          if (up && id(wg_up_at_ms) == 0) {
+            id(wg_up_at_ms) = millis();
+            ESP_LOGI("tunnel", "boot -> secure link up: %.1f s", millis() / 1000.0f);
+          }
+          if (id(layer_ha) && id(ha_up_at_ms) == 0) {
+            id(ha_up_at_ms) = millis();
+            ESP_LOGI("tunnel", "boot -> Home Assistant connected: %.1f s", millis() / 1000.0f);
+          }
+          static uint32_t flushed_ms = 0;
+          if (up || !id(layer_wifi)) flushed_ms = millis();
+          else if (millis() - flushed_ms >= 30000) {
+            flushed_ms = millis();
+            dogs_wg::forget_endpoint();
+            ESP_LOGI("tunnel", "secure link down: DNS cache cleared, the endpoint name is looked up again");
+          }
+          id(layer_tunnel) = up;

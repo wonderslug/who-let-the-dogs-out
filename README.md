@@ -18,8 +18,10 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
 
     make build DEVICE=dog-screen-test-guition
     make flash DEVICE=dog-screen-test-guition [PORT=/dev/cu.wchusbserial2110]   # USB, first time
-    make ota   DEVICE=dog-screen-test-guition [HOST=dog-screen-test.local]      # network
-    make logs  DEVICE=dog-screen-test-guition
+    make ota   DEVICE=dog-screen-test-guition [ADDR=192.168.x.y]   # network: through the tunnel by default
+    make logs  DEVICE=dog-screen-test-guition [ADDR=...]
+    make build DEVICE=dog-screen-test-guition WG=0   # no WireGuard (bench work on the LAN);
+                                                     # use WG=0 for flash/ota/logs too, with ADDR=dog-screen-test.local
     make clean
 
 ## Desktop preview
@@ -46,8 +48,10 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
                display_power (backlight: levels, fades, idle dimming, wake_screen), chime_visual (chime_play
                without a speaker), wifi_setup (hotspot, captive portal, saving/forgetting a network;
                wifi_setup_core = portable part, wifi_setup.h = device helpers, wifi_preset_* = test
-               builds' choice of network), theme,
-               ui/ (one file per page)
+               builds' choice of network), wireguard (secure link to pfSense; wireguard_link.h = link
+               liveness; wireguard_off = the no-tunnel stand-in; wireguard_probe = test-only firewall
+               probe), theme,
+               ui/ (one file per page; debug_tunnel = the Tunnel debug page, only with WireGuard)
     devices/   entry points: dog-screen-<env>-<board>.yaml (sets env + board)
 
 - `env` substitution drives names: devices `dog-screen-${env}`, HA entities `dogs_${env}_*`,
@@ -75,6 +79,38 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
     scripts/test-step7.sh       # guided test of the Settings screen (tabs, Dogs time in HA, persistence)
     scripts/test-step8.sh       # guided test of night mode and dimming (first touch only wakes, night wakes)
     scripts/test-step9.sh       # guided test of Wi-Fi setup (USB: first boot, keyboard, Forget, hotspot, portal)
+    scripts/test-step10.sh      # guided test of the secure link (hotspot, probe, outages, sntp boot, live build)
+    .venv/bin/python scripts/wg_handshake.py [test|live] [host] [port]   # does pfSense answer this peer?
+
+## Secure link (WireGuard)
+
+Devices with `has_wireguard: "true"` (all `dog-screen-test-*` and `dog-screen-live-*`) keep a
+WireGuard tunnel to the pfSense router (`common/wireguard.yaml`); Home Assistant reaches the
+screen through it, so the screen works from the neighbor's network.
+
+| | test | live |
+|---|---|---|
+| tunnel address | 10.8.10.3 | 10.8.10.2 |
+| keys (secrets.yaml) | `wg_private_key_test`, `wg_psk_test` | `wg_private_key_live`, `wg_psk_live` |
+
+- Shared secrets: `wg_endpoint` (public DNS name), `wg_port`, `wg_peer_public_key` (pfSense's tunnel
+  key), `ha_ip`, `admin_ip` (the Mac that runs `make ota` / `make logs`; give it a fixed IP). The
+  device's allowed IPs are only `ha_ip/32` and `admin_ip/32` (test builds also the probe targets,
+  see `common/wireguard_probe.yaml`).
+- The tunnel needs the right time first, so it waits for `sntp_time`, not HA's time.
+- A dead tunnel never reboots the screen (`reboot_timeout: 0s`); the "Secure link" pill turns
+  orange and, after 30 s, "Can't reach next door's network" shows. The link counts as down when the
+  router has been silent for 25 s (the device asks for a fresh handshake after 12 s of silence).
+- `make ota` / `make logs` go to the tunnel address (`wifi: use_address`); the Mac must route
+  10.8.10.0/24 to pfSense.
+- Debug: long-press the clock › Network › Tunnel (address, endpoint, peer, handshake, uptime, boot
+  timings; "Probe network" in test builds).
+
+Pointing Home Assistant at the tunnel (once per device): Settings › Devices & services › ESPHome ›
+the device's entry (e.g. "Dog Screen test") › ⋮ › Reconfigure › Host `10.8.10.3` (live
+`10.8.10.2`), port 6053 › Submit. HA keeps the encryption key and entities. If the entry is
+offline while the device is on the home LAN, HA's discovery can set the host back to its LAN
+address; check it after bench work.
 
 ## Setup hotspot
 
@@ -89,5 +125,5 @@ While it is up, anyone in range can join it and, through the captive portal:
 
 | Board | Status |
 |---|---|
-| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons, request states, request alert (visual chime) and "No connection" screen, Settings screen (sliders button), night mode and idle dimming (first touch only wakes), Wi-Fi setup (setup screen, scan list, on-screen keyboard, hotspot + captive portal, Forget) + debug page with Night (time offset in test builds) and Network pages (long-press the clock) |
+| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons, request states, request alert (visual chime) and "No connection" screen, Settings screen (sliders button), night mode and idle dimming (first touch only wakes), Wi-Fi setup (setup screen, scan list, on-screen keyboard, hotspot + captive portal, Forget) + secure link (WireGuard to pfSense, "Secure link" offline case, firewall probe in test builds) + debug page with Night (time offset in test builds), Network and Tunnel pages (long-press the clock) |
 | Waveshare ESP32-S3-Touch-LCD-4B | compile-only stub (`make build DEVICE=dog-screen-test-waveshare`): placeholder pins, chime_play TODO (ES8311 speaker) |

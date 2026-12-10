@@ -3,6 +3,13 @@ substitutions:
   env: live
   ap_ssid: "DogStatus-Setup"
   board: guition
+  # Secure link (common/wireguard.yaml). `make ... WG=0` builds without it (bench work).
+  has_wireguard: "true"
+  wg_address: 10.8.10.2
+  wg_private_key: !secret wg_private_key_live
+  wg_psk: !secret wg_psk_live
+  ha_ip: !secret ha_ip
+  admin_ip: !secret admin_ip     # the Mac for make ota / make logs through the tunnel
 
 packages:
   board: !include ../boards/guition-4848s040.yaml
@@ -13,6 +20,7 @@ packages:
   ui_core: !include ../common/ui/lvgl.yaml
   state: !include ../common/dogs_state.yaml
   connectivity: !include ../common/connectivity.yaml
+  wireguard: !include ../common/${ 'wireguard' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # after connectivity
   settings: !include ../common/settings_state.yaml
   night_mode: !include ../common/night_mode.yaml
   display_power: !include ../common/display_power.yaml
@@ -26,3 +34,4 @@ packages:
   ui_debug: !include ../common/ui/debug.yaml
   ui_debug_night: !include ../common/ui/debug_night.yaml
   ui_debug_network: !include ../common/ui/debug_network.yaml
+  ui_debug_tunnel: !include ../common/${ 'ui/debug_tunnel' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # last: LVGL boots on the first page

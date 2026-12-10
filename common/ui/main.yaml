@@ -30,6 +30,8 @@ lvgl:
       pad_all: 0
       radius: 0
   pages:
+    # LVGL shows the first page at boot: keep this file ahead of every other page in the
+    # device files' packages.
     - id: main_page
       bg_color: ${c_bg}
       on_load:

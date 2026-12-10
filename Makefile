@@ -2,8 +2,10 @@
 #   make setup
 #   make build DEVICE=dog-screen-test-guition
 #   make flash DEVICE=... [PORT=/dev/cu.usbserial-XXXX]   (USB)
-#   make ota   DEVICE=... [HOST=dog-screen-test.local]    (network)
-#   make logs  DEVICE=... [PORT=... | HOST=...]
+#   make ota   DEVICE=... [ADDR=192.168.x.y]              (network; default: the tunnel IP)
+#   make logs  DEVICE=... [PORT=... | ADDR=...]
+#   WG=0       build/flash/ota/logs without the WireGuard tunnel (bench work on the LAN),
+#              e.g. make flash DEVICE=dog-screen-test-guition WG=0, then ADDR=dog-screen-test.local
 #   make preview          (desktop window, needs `brew install sdl2`)
 #   make shots            (preview screenshots -> docs/screens/*.png)
 #   make clean | make keys | make ha ARGS="get sensor.x"
@@ -12,8 +14,14 @@ DEVICE  ?= dog-screen-test-guition
 VENV    := .venv
 ESPHOME := $(VENV)/bin/esphome
 CONFIG  := devices/$(DEVICE).yaml
-# Host defaults to the ESPHome name: dog-screen-<env>.local
-HOST    ?= $(shell echo $(DEVICE) | sed -E 's/^(dog-screen-[a-z]+)-.*/\1/').local
+# WG=0: has_wireguard "false" (no tunnel; common/wireguard_off.yaml).
+WG      ?= 1
+SUBS    := $(if $(filter 0,$(WG)),-s has_wireguard false)
+# Network address for ota/logs. Default "OTA": ESPHome's own choice, i.e. wifi use_address =
+# the tunnel IP when has_wireguard is "true" (10.8.10.3 test, 10.8.10.2 live), else
+# dog-screen-<env>.local. ADDR=<ip or name> overrides it (HOST= still works as an alias).
+ADDR    ?= $(HOST)
+NETADDR := $(if $(ADDR),$(ADDR),OTA)
 PORT    ?= $(firstword $(wildcard /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.usbmodem*))
 
 .PHONY: setup build flash ota logs clean keys ha preview shots
@@ -30,17 +38,17 @@ devices/secrets.yaml:
 	ln -s ../secrets.yaml devices/secrets.yaml
 
 build: setup
-	$(ESPHOME) compile $(CONFIG)
+	$(ESPHOME) $(SUBS) compile $(CONFIG)
 
 flash: setup
 	@test -n "$(PORT)" || { echo "No USB serial port found; pass PORT=/dev/cu.*"; exit 1; }
-	$(ESPHOME) run --no-logs --device $(PORT) $(CONFIG)
+	$(ESPHOME) $(SUBS) run --no-logs --device $(PORT) $(CONFIG)
 
 ota: build
-	$(ESPHOME) upload --device $(HOST) $(CONFIG)
+	$(ESPHOME) $(SUBS) upload --device $(NETADDR) $(CONFIG)
 
 logs: setup
-	$(ESPHOME) logs --device $(if $(PORT),$(PORT),$(HOST)) $(CONFIG)
+	$(ESPHOME) $(SUBS) logs --device $(if $(PORT),$(PORT),$(NETADDR)) $(CONFIG)
 
 clean:
 	$(RM) -r devices/.esphome .esphome

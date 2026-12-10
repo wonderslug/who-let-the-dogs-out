@@ -6,6 +6,17 @@ substitutions:
   # "secrets": also join wifi_ssid from secrets.yaml (bench work).
   wifi_preset: "none"
   board: guition
+  # Secure link (common/wireguard.yaml). `make ... WG=0` builds without it (bench work).
+  has_wireguard: "true"
+  wg_address: 10.8.10.3
+  wg_private_key: !secret wg_private_key_test
+  wg_psk: !secret wg_psk_test
+  ha_ip: !secret ha_ip
+  admin_ip: !secret admin_ip     # the Mac for make ota / make logs through the tunnel
+  # Firewall probe (common/wireguard_probe.yaml, test builds only)
+  wg_router_ip: 10.8.10.1         # pfSense's tunnel address (web UI on 443)
+  probe_lan_host: 192.168.0.1     # one other LAN host and an open port on it
+  probe_lan_port: "9443"
 
 packages:
   board: !include ../boards/guition-4848s040.yaml
@@ -18,6 +29,8 @@ packages:
   state: !include ../common/dogs_state.yaml
   connectivity: !include ../common/connectivity.yaml
   connectivity_sim: !include ../common/connectivity_sim.yaml   # test builds only
+  wireguard: !include ../common/${ 'wireguard' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # after connectivity
+  wg_probe: !include ../common/${ 'wireguard_probe' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # test builds only
   settings: !include ../common/settings_state.yaml
   night_mode: !include ../common/night_mode.yaml
   display_power: !include ../common/display_power.yaml
@@ -32,3 +45,4 @@ packages:
   ui_debug_night: !include ../common/ui/debug_night.yaml
   night_sim: !include ../common/night_sim.yaml                 # test builds only
   ui_debug_network: !include ../common/ui/debug_network.yaml
+  ui_debug_tunnel: !include ../common/${ 'ui/debug_tunnel' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # last: LVGL boots on the first page

@@ -4,7 +4,8 @@
 # Opened from the debug page's "Network" button. Shows each layer from
 # common/connectivity_core.yaml, how long the current failure has lasted,
 # offline_reason and the Wi-Fi RSSI, refreshed every second. The three
-# "Simulate ... down" rows only appear in builds with connectivity_sim.yaml.
+# "Simulate ... down" rows only appear in builds with connectivity_sim.yaml. "Tunnel" (only
+# with has_wireguard "true") opens common/ui/debug_tunnel.yaml through the dbg_open_tunnel hook.
 # =============================================================================
 
 lvgl:
@@ -70,6 +71,19 @@ lvgl:
                   widgets:
                     - label: {id: dbgn_sim_ha, align: LEFT_MID, text: "-", text_font: font_500_20, text_color: "${c_text}"}
         - button:
+            id: dbgn_tunnel_btn
+            x: 16
+            y: 432
+            width: 126
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - script.execute: dbg_open_tunnel
+            widgets:
+              - label: {text: "Tunnel", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
             x: 360
             y: 432
             width: 104
@@ -83,6 +97,11 @@ lvgl:
               - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
 
 script:
+  # Hook: opens the tunnel page (common/ui/debug_tunnel.yaml, only with has_wireguard "true").
+  - id: dbg_open_tunnel
+    then:
+      - lambda: '// filled in by common/ui/debug_tunnel.yaml (!extend)'
+
   - id: dbg_net_refresh
     then:
       - lambda: |-
@@ -90,7 +109,7 @@ script:
           static const char *const NAMES[4] = {"none", "wifi", "tunnel", "ha"};
           lv_label_set_text_fmt(id(dbgn_wifi), "Wi-Fi: %s", ud(id(layer_wifi)));
           lv_label_set_text_fmt(id(dbgn_tunnel), "Secure link: %s%s", ud(id(layer_tunnel)),
-                                ${has_wireguard} ? "" : " (no WireGuard yet)");
+                                ${has_wireguard} ? "" : " (no WireGuard in this build)");
           lv_label_set_text_fmt(id(dbgn_ha), "Next door (HA API): %s", ud(id(layer_ha)));
           const int raw = id(fail_raw);
           if (raw) lv_label_set_text_fmt(id(dbgn_fail), "Failing: %s for %u s (offline after ${offline_delay} s)",
@@ -101,6 +120,7 @@ script:
           else lv_label_set_text(id(dbgn_rssi), "RSSI: -");
           lv_label_set_text_fmt(id(dbgn_fresh), "api_up: %s   ha_fresh: %s", id(api_up) ? "yes" : "no", id(ha_fresh) ? "yes" : "no");
           lv_obj_set_hidden(id(dbgn_sim), !id(sim_present));
+          lv_obj_set_hidden(id(dbgn_tunnel_btn), !${has_wireguard});
           auto on = [](int m, int bit) { return (m & bit) ? "ON" : "off"; };
           lv_label_set_text_fmt(id(dbgn_sim_wifi),   "Simulate Wi-Fi down: %s", on(id(sim_mask), 1));
           lv_label_set_text_fmt(id(dbgn_sim_tunnel), "Simulate secure link down: %s", on(id(sim_mask), 2));
