@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Small Home Assistant CLI for development. Reads HA_URL and HA_TOKEN from .env.
+#   scripts/ha get <entity_id>
+#   scripts/ha set <entity_id> <value>      input_select | input_boolean | input_number
+#   scripts/ha select <input_select> <option>
+#   scripts/ha on|off|toggle <input_boolean>
+#   scripts/ha timer_start <timer> [seconds]
+#   scripts/ha event <event_type> [json]    e.g. esphome.dogs_test_dogs_out '{"minutes":"15"}'
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[ -f "$ROOT/.env" ] || { echo "missing $ROOT/.env (copy .env.example)" >&2; exit 1; }
+set -a; . "$ROOT/.env"; set +a
+: "${HA_URL:?HA_URL not set in .env}" "${HA_TOKEN:?HA_TOKEN not set in .env}"
+HA_URL="${HA_URL%/}"
+
+api() { # method path [json-body]
+  local args=(-sS -f -X "$1" -H "Authorization: Bearer $HA_TOKEN" -H "Content-Type: application/json")
+  [ $# -ge 3 ] && args+=(-d "$3")
+  curl "${args[@]}" "$HA_URL$2"
+  echo
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  get)
+    [ $# -eq 1 ] || { echo "usage: ha get <entity_id>" >&2; exit 2; }
+    api GET "/api/states/$1" ;;
+  set)
+    [ $# -eq 2 ] || { echo "usage: ha set <entity_id> <value>" >&2; exit 2; }
+    entity="$1"; value="$2"; domain="${entity%%.*}"
+    case "$domain" in
+      input_select)  api POST /api/services/input_select/select_option "{\"entity_id\":\"$entity\",\"option\":\"$value\"}" ;;
+      input_number)  api POST /api/services/input_number/set_value "{\"entity_id\":\"$entity\",\"value\":$value}" ;;
+      input_boolean)
+        case "$value" in on|true|1) svc=turn_on ;; off|false|0) svc=turn_off ;;
+          *) echo "input_boolean value must be on/off" >&2; exit 2 ;; esac
+        api POST "/api/services/input_boolean/$svc" "{\"entity_id\":\"$entity\"}" ;;
+      *) echo "set supports input_select, input_boolean, input_number (got $domain)" >&2; exit 2 ;;
+    esac ;;
+  select)
+    [ $# -eq 2 ] || { echo "usage: ha select <input_select> <option>" >&2; exit 2; }
+    api POST /api/services/input_select/select_option "{\"entity_id\":\"$1\",\"option\":\"$2\"}" ;;
+  on|off|toggle)
+    [ $# -eq 1 ] || { echo "usage: ha $cmd <input_boolean>" >&2; exit 2; }
+    api POST "/api/services/input_boolean/$( [ "$cmd" = toggle ] && echo toggle || echo "turn_$cmd" )" "{\"entity_id\":\"$1\"}" ;;
+  timer_start)
+    [ $# -ge 1 ] || { echo "usage: ha timer_start <timer> [seconds]" >&2; exit 2; }
+    if [ $# -ge 2 ]; then
+      d=$(printf '%d:%02d:%02d' $(($2/3600)) $(($2%3600/60)) $(($2%60)))
+      api POST /api/services/timer/start "{\"entity_id\":\"$1\",\"duration\":\"$d\"}"
+    else
+      api POST /api/services/timer/start "{\"entity_id\":\"$1\"}"
+    fi ;;
+  event)
+    [ $# -ge 1 ] || { echo "usage: ha event <event_type> [json]" >&2; exit 2; }
+    api POST "/api/events/$1" "${2:-{\}}" ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

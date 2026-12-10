@@ -1,0 +1,8 @@
+# LVGL core. Pages are added by the other files in this folder.
+lvgl:
+  id: main_lvgl
+  displays:
+    - main_display
+  touchscreens:
+    - touchscreen_id: main_touch
+  buffer_size: 25%

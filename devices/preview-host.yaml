@@ -1,0 +1,33 @@
+# Desktop preview: the real UI in an SDL window on the Mac, no device or HA.
+#   make preview     (keys 1/2/3/0 = status, B = their_out, P = screenshots)
+#   make shots       (writes docs/screens/*.png and exits)
+substitutions:
+  env: test
+  board: host
+
+esphome:
+  name: dog-screen-preview
+  on_boot:
+    priority: -100
+    then:
+      # PREVIEW_SHOTS=1 (set by `make shots`): take the screenshots and quit.
+      - lambda: 'if (getenv("PREVIEW_SHOTS") == nullptr) id(preview_idle).execute(); else id(preview_auto).execute();'
+
+packages:
+  board: !include ../boards/host-sdl.yaml
+  theme: !include ../common/theme.yaml
+  ui_core: !include ../common/ui/lvgl.yaml
+  ui_main: !include ../common/ui/main.yaml
+  mock: !include ../common/preview_mock.yaml
+
+script:
+  - id: preview_idle
+    then:
+      - logger.log: "preview: keys 1/2/3/0 status, B their_out, P screenshots"
+  - id: preview_auto
+    then:
+      - delay: 2s
+      - script.execute: preview_shots
+      - script.wait: preview_shots
+      - delay: 500ms
+      - lambda: 'exit(0);'

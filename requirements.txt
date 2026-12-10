@@ -1,0 +1,2 @@
+# Pinned to match /Users/brian/development/espcontrol (.github/esphome.env).
+esphome==2026.11.0

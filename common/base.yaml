@@ -1,0 +1,39 @@
+# =============================================================================
+# BASE - shared by every device
+# =============================================================================
+# Board-specific pieces (esp32 board, psram, logger uart) live in boards/.
+# Wi-Fi: no fixed SSID here. Production devices are provisioned through the
+# fallback AP + captive portal. Test devices add networks from secrets via
+# common/wifi_test.yaml.
+# =============================================================================
+
+esphome:
+  name: dog-screen-${env}
+  friendly_name: Dog Screen ${env}
+
+esp32:
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ap:
+    ssid: "dog-screen-${env}"
+    password: !secret ap_password
+
+captive_portal:
+
+time:
+  - platform: homeassistant
+    id: ha_time
+  - platform: sntp
+    id: sntp_time

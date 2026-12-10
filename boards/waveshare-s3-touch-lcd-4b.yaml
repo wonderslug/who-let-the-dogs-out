@@ -1,0 +1,20 @@
+# =============================================================================
+# BOARD - Waveshare ESP32-S3-Touch-LCD-4B  (STUB - not buildable yet)
+# =============================================================================
+# Must provide the same ids as the Guition board:
+#   main_display, main_touch, backlight, chime
+# TODO: esp32 board/flash_size/psram (verify module variant)
+# TODO: i2c bus + tca9554 IO expander (LCD reset, touch reset, backlight enable)
+# TODO: 480x480 RGB panel (confirm controller; likely st7701s via mipi_rgb)
+# TODO: touchscreen (confirm GT911 vs other) -> id main_touch
+# TODO: backlight light -> id backlight
+# TODO: AXP2101 power management
+# TODO: es8311 audio_dac + i2s_audio + speaker; chime plays a tone
+# =============================================================================
+
+substitutions:
+  has_speaker: "true"
+  screen_width: "480"
+  screen_height: "480"
+
+# TODO: script id chime (speaker.play / rtttl)

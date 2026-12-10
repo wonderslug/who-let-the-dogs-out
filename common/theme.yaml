@@ -1,0 +1,62 @@
+# =============================================================================
+# THEME - fonts, colors and icons (shared by every page)
+# =============================================================================
+# Colors are LVGL hex literals used via ${c_*} in UI files.
+# Font ids: font_<weight>_<size>. Montserrat from Google Fonts; every font gets
+# the same glyph set (Latin kernel + the extras below).
+# Icons are white-on-transparent A8 images, tinted at runtime with LVGL
+# image_recolor (image_recolor_opa: COVER).
+# =============================================================================
+
+substitutions:
+  # surfaces and text
+  c_bg: "0x0E1114"
+  c_surface: "0x1E2429"        # settings button, idle tiles
+  c_text: "0xF4F6FA"
+  c_muted: "0xAEB6BD"          # header, footer, tile labels
+  c_body: "0xD5DADE"           # subtitles, tile actions
+  c_dim: "0x7D868D"            # disabled tile icon/text
+  c_on_accent: "0x14100A"      # icon/text on an accent-filled tile
+  c_ok: "0x2ECC71"
+  c_bad: "0xE74C3C"
+  c_warn: "0xF5A623"
+  # status states: bg / edge / ink
+  c_unknown_bg: "0x1A1E22"
+  c_unknown_edge: "0x363D44"
+  c_unknown_ink: "0xC3CAD0"
+  c_inside_bg: "0x0F2A23"
+  c_inside_edge: "0x1D5444"
+  c_inside_ink: "0x3DDC97"
+  c_possibly_bg: "0x2B230D"
+  c_possibly_edge: "0x5C4A14"
+  c_possibly_ink: "0xF7C64A"
+  c_out_bg: "0x33190D"
+  c_out_edge: "0x6B3216"
+  c_out_ink: "0xFF8A4C"
+  # "your dogs" tile
+  c_mine_in_bg: "0x1E2429"
+  c_mine_in_edge: "0x1E2429"
+  c_mine_in_ink: "0xF2F4F5"
+  c_mine_out_bg: "0x0F2236"
+  c_mine_out_edge: "0x2A5C8F"
+  c_mine_out_ink: "0x6CB4FF"
+
+font:
+  - {file: "gfonts://Montserrat@700", id: font_700_15, size: 15, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@600", id: font_600_15, size: 15, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@800", id: font_800_34, size: 34, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@500", id: font_500_17, size: 17, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@700", id: font_700_17, size: 17, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@700", id: font_700_12, size: 12, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@800", id: font_800_22, size: 22, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@700", id: font_700_13, size: 13, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  - {file: "gfonts://Montserrat@600", id: font_600_13, size: 13, glyphsets: [GF_Latin_Kernel], glyphs: "·…"}
+  # debug page
+  - {file: "gfonts://Montserrat@500", id: font_500_20, size: 20, glyphsets: [GF_Latin_Kernel], glyphs: "→"}
+  - {file: "gfonts://Montserrat@800", id: font_800_72, size: 72, glyphs: "0123456789:"}
+
+image:
+  - {file: ../assets/icons/house.svg,   id: icon_house,   resize: 18x18, type: GRAYSCALE, transparency: alpha_channel}
+  - {file: ../assets/icons/sliders.svg, id: icon_sliders, resize: 20x20, type: GRAYSCALE, transparency: alpha_channel}
+  - {file: ../assets/icons/dog.svg,     id: icon_dog,     resize: 32x32, type: GRAYSCALE, transparency: alpha_channel}
+  - {file: ../assets/icons/bell.svg,    id: icon_bell,    resize: 28x28, type: GRAYSCALE, transparency: alpha_channel}

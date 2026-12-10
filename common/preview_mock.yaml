@@ -1,0 +1,95 @@
+# =============================================================================
+# PREVIEW MOCK - stands in for Home Assistant on the desktop preview
+# =============================================================================
+# Keys (click the window first):
+#   1 inside   2 possibly_out   3 out   0 unknown
+#   B toggle their_out (starts a 2-minute out_ends_at when turning on)
+#   P run the screenshot sequence (also done by `make shots`)
+# Provides the data layer globals, both time ids and a stub debug_page.
+# =============================================================================
+
+packages:
+  globals: !include dogs_globals.yaml
+
+time:
+  - {platform: host, id: ha_time}
+  - {platform: host, id: sntp_time}
+
+script:
+  # Set the data layer as if HA had sent it, then refresh the UI.
+  - id: mock_state
+    parameters:
+      status: int
+      out: bool
+      secs: int
+    then:
+      - lambda: |-
+          id(status_code) = status;
+          id(their_out) = out;
+          auto t = id(ha_time).now();
+          id(out_ends_at) = (out && secs > 0 && t.is_valid()) ? (int) t.timestamp + secs : 0;
+      - script.execute: dogs_changed
+
+  - id: mock_shot
+    parameters:
+      status: int
+      out: bool
+      secs: int
+      name: string
+    then:
+      - script.execute: {id: mock_state, status: !lambda 'return status;', out: !lambda 'return out;', secs: !lambda 'return secs;'}
+      - delay: 700ms
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+
+  - id: preview_shots
+    then:
+      - script.execute: {id: mock_shot, status: 1, out: false, secs: 0,   name: "main-inside.bmp"}
+      - delay: 1s
+      - script.execute: {id: mock_shot, status: 2, out: false, secs: 0,   name: "main-possibly.bmp"}
+      - delay: 1s
+      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   name: "main-out.bmp"}
+      - delay: 1s
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 846, name: "main-back-in.bmp"}
+      - delay: 1s
+      - script.execute: {id: mock_shot, status: 0, out: false, secs: 0,   name: "main-unknown.bmp"}
+      - delay: 1s
+      - script.execute: {id: mock_shot, status: 2, out: true,  secs: 845, name: "main-possibly-out.bmp"}
+      - delay: 1s
+
+binary_sensor:
+  - {platform: sdl, id: key_1, key: SDLK_1, internal: true, on_press: [{lambda: 'id(status_code) = 1;'}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_2, key: SDLK_2, internal: true, on_press: [{lambda: 'id(status_code) = 2;'}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_3, key: SDLK_3, internal: true, on_press: [{lambda: 'id(status_code) = 3;'}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_0, key: SDLK_0, internal: true, on_press: [{lambda: 'id(status_code) = 0;'}, {script.execute: dogs_changed}]}
+  - platform: sdl
+    id: key_b
+    key: SDLK_b
+    internal: true
+    on_press:
+      - lambda: |-
+          id(their_out) = !id(their_out);
+          auto t = id(ha_time).now();
+          id(out_ends_at) = (id(their_out) && t.is_valid()) ? (int) t.timestamp + 120 : 0;
+      - script.execute: dogs_changed
+  - {platform: sdl, id: key_p, key: SDLK_p, internal: true, on_press: [{script.execute: preview_shots}]}
+
+lvgl:
+  pages:
+    - id: debug_page                 # stub: the real one needs HA/Wi-Fi/API
+      bg_color: ${c_bg}
+      widgets:
+        - label: {text: "debug page (device only)", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 360
+            y: 432
+            width: 104
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}

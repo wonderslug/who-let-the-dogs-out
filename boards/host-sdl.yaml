@@ -1,0 +1,46 @@
+# =============================================================================
+# BOARD - desktop preview (ESPHome host platform + SDL window, 480x480)
+# =============================================================================
+# Not hardware: lets the UI run in a window on the Mac. Provides the standard
+# ids (main_display, main_touch, backlight, chime) so common/ui/ works as-is.
+# Mouse clicks act as touch.
+# =============================================================================
+
+substitutions:
+  has_speaker: "false"
+  screen_width: "480"
+  screen_height: "480"
+
+host:
+
+logger:
+
+display:
+  - platform: sdl
+    id: main_display
+    update_interval: never
+    dimensions:
+      width: 480
+      height: 480
+
+touchscreen:
+  - platform: sdl
+    id: main_touch
+
+light:
+  - platform: binary
+    id: backlight
+    name: Backlight
+    output: backlight_out
+
+output:
+  - platform: template
+    id: backlight_out
+    type: binary
+    write_action:
+      - logger.log: "backlight (preview: no-op)"
+
+script:
+  - id: chime
+    then:
+      - logger.log: "chime (preview: no sound)"

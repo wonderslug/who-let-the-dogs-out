@@ -1,0 +1,28 @@
+# =============================================================================
+# DATA LAYER (portable part) - globals + the dogs_changed refresh hook
+# =============================================================================
+# Shared by the real HA mapping (dogs_state.yaml) and the desktop preview mock.
+# UI pages read the globals below and refresh from the `dogs_changed` script
+# (hook in with `- id: !extend dogs_changed` + `then:`).
+# Globals are not restored: after a reboot everything is 0/false until the API
+# connects and HA sends the current states.
+# =============================================================================
+
+globals:
+  - {id: status_code, type: int,  initial_value: "0"}      # 0 unknown, 1 inside, 2 possibly_out, 3 out
+  - {id: their_req,   type: int,  initial_value: "0"}      # 0 none, 1 sent, 2 acknowledged
+  - {id: our_req,     type: int,  initial_value: "0"}      # 0 none, 1 asked, 2 acknowledged
+  - {id: their_out,   type: bool, initial_value: "false"}
+  - {id: out_ends_at, type: int,  initial_value: "0"}      # epoch seconds, 0 when idle/unknown
+  - {id: back_in_min, type: int,  initial_value: "0"}
+  - {id: last_update, type: int,  initial_value: "0"}      # epoch of last change to any of the above
+
+script:
+  # UI refresh hook. Pages extend this; nothing else reads the HA sensors.
+  - id: dogs_changed
+    mode: restart
+    then:
+      - logger.log:
+          format: "dogs: status=%d their_req=%d our_req=%d their_out=%d ends_at=%d back_in=%d"
+          args: ['id(status_code)', 'id(their_req)', 'id(our_req)', 'id(their_out)', 'id(out_ends_at)', 'id(back_in_min)']
+          level: DEBUG

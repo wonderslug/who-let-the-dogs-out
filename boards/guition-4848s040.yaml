@@ -1,0 +1,77 @@
+# =============================================================================
+# BOARD - Guition ESP32-S3-4848S040 (480x480 ST7701S RGB, GT911 touch)
+# =============================================================================
+# Hardware only. Provides the standard ids the UI relies on:
+#   main_display (display), main_touch (touchscreen), backlight (light),
+#   chime (script). No speaker on this board.
+# Pins and sdkconfig follow espcontrol's devices/guition-esp32-s3-4848s040.
+# =============================================================================
+
+substitutions:
+  has_speaker: "false"
+  screen_width: "480"
+  screen_height: "480"
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0
+
+spi:
+  - id: lcd_spi
+    clk_pin: GPIO48
+    mosi_pin: GPIO47
+
+i2c:
+  sda: GPIO19
+  scl:
+    number: 45
+    ignore_strapping_warning: true
+
+display:
+  - platform: mipi_rgb
+    model: GUITION-4848S040
+    id: main_display
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: gt911
+    id: main_touch
+    display: main_display
+    update_interval: 16ms
+
+output:
+  - platform: ledc
+    pin: GPIO38
+    id: backlight_pwm
+    frequency: 150Hz
+    min_power: 0.01
+    zero_means_zero: true
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    id: backlight
+    name: Backlight
+    entity_category: config
+    restore_mode: RESTORE_DEFAULT_ON
+    default_transition_length: 0s
+
+script:
+  # No speaker: chime is a no-op. (Could flash the screen instead.)
+  - id: chime
+    then:
+      - logger.log: "chime (no speaker on this board)"

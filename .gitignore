@@ -1,0 +1,11 @@
+.DS_Store
+.venv/
+.esphome/
+.platformio/
+__pycache__/
+
+# Local credentials must never be committed.
+secrets.yaml
+secrets.yml
+*.secrets.yaml
+.env

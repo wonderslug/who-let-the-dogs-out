@@ -1,0 +1,316 @@
+# =============================================================================
+# PAGE - main (display only; buttons are drawn but not wired up until step 3)
+# =============================================================================
+# Reads only the data layer (status_code, their_out, out_ends_at) and a time
+# source (ha_time, falling back to sntp_time). main_refresh sets every style
+# and text; it runs from dogs_changed and from a 1-second interval (clock and
+# countdown). Long-pressing the header clock opens the debug page.
+#
+# Layout: absolute positions for the four rows (header 20-56, card 70-300,
+# buttons 314-426, footer 440-460), flex inside the card and the two tiles.
+# Uses fonts/colors/icons from common/theme.yaml and only the standard ids.
+# =============================================================================
+
+lvgl:
+  style_definitions:
+    - id: st_plain               # transparent, borderless, paddingless container
+      bg_opa: TRANSP
+      border_width: 0
+      outline_width: 0
+      shadow_width: 0
+      pad_all: 0
+      radius: 0
+  pages:
+    - id: main_page
+      bg_color: ${c_bg}
+      on_load:
+        - script.execute: main_refresh
+      widgets:
+        # ---- 1. HEADER (x 20-460, y 20-56) --------------------------------
+        - obj:
+            id: hdr
+            x: 20
+            y: 20
+            width: 440
+            height: 36
+            styles: st_plain
+            scrollable: false
+            widgets:
+              - image:
+                  src: icon_house
+                  align: LEFT_MID
+                  image_recolor: ${c_muted}
+                  image_recolor_opa: COVER
+              - label:
+                  text: "NEXT DOOR'S DOGS"
+                  align: LEFT_MID
+                  x: 26
+                  text_font: font_700_15
+                  text_color: ${c_muted}
+                  text_letter_space: 1
+              - label:
+                  id: hdr_clock
+                  text: "--:--"
+                  align: RIGHT_MID
+                  x: -46
+                  text_font: font_600_15
+                  text_color: ${c_muted}
+                  clickable: true
+                  ext_click_area: 14
+                  on_long_press:
+                    - lvgl.page.show:
+                        id: debug_page
+                        animation: NONE
+                        time: 0ms
+              - obj:
+                  id: hdr_settings
+                  align: RIGHT_MID
+                  width: 36
+                  height: 36
+                  styles: st_plain
+                  radius: 10
+                  bg_opa: COVER
+                  bg_color: ${c_surface}
+                  scrollable: false
+                  widgets:
+                    - image:
+                        src: icon_sliders
+                        align: CENTER
+                        image_recolor: ${c_muted}
+                        image_recolor_opa: COVER
+
+        # ---- 2. STATUS CARD (x 20-460, y 70-300) --------------------------
+        - obj:
+            id: card
+            x: 20
+            y: 70
+            width: 440
+            height: 230
+            radius: 22
+            border_width: 2
+            bg_opa: COVER
+            pad_all: 20
+            outline_width: 0
+            shadow_width: 0
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_main: CENTER
+              flex_align_cross: START
+              flex_align_track: START
+              pad_row: 10
+            widgets:
+              - obj:
+                  id: card_tile
+                  width: 52
+                  height: 52
+                  styles: st_plain
+                  radius: 14
+                  bg_opa: COVER
+                  scrollable: false
+                  widgets:
+                    - image:
+                        id: card_icon
+                        src: icon_dog
+                        align: CENTER
+                        image_recolor_opa: COVER
+              - label:
+                  id: card_title
+                  width: 396
+                  height: 44
+                  pad_top: 3
+                  long_mode: CLIP
+                  text: "Checking…"
+                  text_font: font_800_34
+              - label:
+                  id: card_sub
+                  width: 396
+                  long_mode: WRAP
+                  pad_bottom: 2          # line box 23/46 px like the mockup (LVGL: 21/44)
+                  text: "Waiting for next door."
+                  text_font: font_500_17
+                  text_color: ${c_body}
+                  text_line_space: 2
+
+        # ---- 3. BUTTON ROW (y 314-426) ------------------------------------
+        - obj:
+            id: ask_tile
+            x: 20
+            y: 314
+            width: 214
+            height: 112
+            radius: 18
+            border_width: 0
+            bg_opa: COVER
+            pad_all: 14
+            outline_width: 0
+            shadow_width: 0
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_main: SPACE_BETWEEN
+              flex_align_cross: START
+              flex_align_track: START
+            widgets:
+              - image:
+                  id: ask_icon
+                  src: icon_bell
+                  image_recolor_opa: COVER
+              - label:
+                  id: ask_label
+                  width: 186
+                  pad_bottom: 1
+                  long_mode: WRAP
+                  text: "No need to ask"
+                  text_font: font_700_17
+        - obj:
+            id: mine_tile
+            x: 246
+            y: 314
+            width: 214
+            height: 112
+            radius: 18
+            border_width: 2
+            bg_opa: COVER
+            pad_all: 14
+            outline_width: 0
+            shadow_width: 0
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_main: SPACE_BETWEEN
+              flex_align_cross: START
+              flex_align_track: START
+            widgets:
+              - label:
+                  id: mine_label
+                  width: 182
+                  height: 16
+                  long_mode: CLIP
+                  text: "YOUR DOGS · IN"
+                  text_font: font_700_12
+                  text_color: ${c_muted}
+                  text_letter_space: 1
+              - label:
+                  id: mine_state
+                  width: 182
+                  height: 28
+                  long_mode: CLIP
+                  text: "Letting out"
+                  text_font: font_800_22
+              - label:
+                  id: mine_action
+                  width: 182
+                  height: 18
+                  pad_top: 1
+                  long_mode: CLIP
+                  text: "Lets next door know"
+                  text_font: font_700_13
+                  text_color: ${c_body}
+
+        # ---- 4. FOOTER (x 20-460, y 440-460) ------------------------------
+        - label:
+            id: footer
+            x: 20
+            y: 440
+            width: 440
+            height: 20
+            pad_top: 2
+            long_mode: DOT
+            text: "Next door sees when your dogs are out"
+            text_font: font_600_13
+            text_color: ${c_muted}
+
+script:
+  - id: main_refresh
+    then:
+      - lambda: |-
+          struct St { uint32_t bg, edge, ink; const char *title, *sub; };
+          static const St ST[4] = {
+            {${c_unknown_bg}, ${c_unknown_edge}, ${c_unknown_ink}, "Checking…", "Waiting for next door."},
+            {${c_inside_bg},  ${c_inside_edge},  ${c_inside_ink},  "Dogs are inside", "Safe to let yours out."},
+            {${c_possibly_bg}, ${c_possibly_edge}, ${c_possibly_ink}, "Possibly outside", "Their dogs may be in the backyard."},
+            {${c_out_bg},     ${c_out_edge},     ${c_out_ink},     "Dogs are out", "Please wait, or ask them to bring their dogs in."},
+          };
+          auto set_text = [](lv_obj_t *o, const char *t) {
+            if (strcmp(lv_label_get_text(o), t) != 0) lv_label_set_text(o, t);
+          };
+
+          int s = id(status_code);
+          if (s < 0 || s > 3) s = 0;
+          const bool out = id(their_out);
+
+          // Clock + countdown (every call)
+          auto now = id(ha_time).now();
+          if (!now.is_valid()) now = id(sntp_time).now();
+          char buf[40];
+          if (now.is_valid()) {
+            int h = now.hour % 12;
+            snprintf(buf, sizeof buf, "%d:%02d %s", h == 0 ? 12 : h, now.minute, now.hour >= 12 ? "PM" : "AM");
+          } else {
+            snprintf(buf, sizeof buf, "--:--");
+          }
+          set_text(id(hdr_clock), buf);
+
+          if (out) {
+            if (now.is_valid() && id(out_ends_at) > 0) {
+              int r = id(out_ends_at) - (int) now.timestamp;
+              if (r < 0) r = 0;
+              snprintf(buf, sizeof buf, "Auto back in %d:%02d", r / 60, r % 60);
+            } else {
+              snprintf(buf, sizeof buf, "Auto back in --:--");
+            }
+            set_text(id(mine_action), buf);
+          } else {
+            set_text(id(mine_action), "Lets next door know");
+          }
+
+          // Texts
+          const St &st = ST[s];
+          set_text(id(card_title), st.title);
+          set_text(id(card_sub), st.sub);
+          const bool can_ask = (s == 2 || s == 3);
+          set_text(id(ask_label), can_ask ? "Ask them to bring dogs in" : "No need to ask");
+          set_text(id(mine_label), out ? "YOUR DOGS · OUT" : "YOUR DOGS · IN");
+          set_text(id(mine_state), out ? "Back in" : "Letting out");
+          set_text(id(footer), out ? "Next door was told your dogs are out" : "Next door sees when your dogs are out");
+
+          // Styles: only when the state combination changes
+          static int last_s = -1, last_out = -1;
+          if (s == last_s && (int) out == last_out) return;
+          last_s = s;
+          last_out = out;
+
+          lv_obj_set_style_bg_color(id(card), lv_color_hex(st.bg), 0);
+          lv_obj_set_style_border_color(id(card), lv_color_hex(st.edge), 0);
+          lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(st.edge), 0);
+          lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(st.ink), 0);
+          lv_obj_set_style_text_color(id(card_title), lv_color_hex(st.ink), 0);
+
+          if (can_ask) {
+            lv_obj_set_style_bg_color(id(ask_tile), lv_color_hex(st.ink), 0);
+            lv_obj_set_style_opa(id(ask_tile), LV_OPA_COVER, 0);
+            lv_obj_set_style_image_recolor(id(ask_icon), lv_color_hex(${c_on_accent}), 0);
+            lv_obj_set_style_text_color(id(ask_label), lv_color_hex(${c_on_accent}), 0);
+          } else {
+            lv_obj_set_style_bg_color(id(ask_tile), lv_color_hex(${c_surface}), 0);
+            lv_obj_set_style_opa(id(ask_tile), LV_OPA_60, 0);
+            lv_obj_set_style_image_recolor(id(ask_icon), lv_color_hex(${c_dim}), 0);
+            lv_obj_set_style_text_color(id(ask_label), lv_color_hex(${c_dim}), 0);
+          }
+
+          lv_obj_set_style_bg_color(id(mine_tile), lv_color_hex(out ? ${c_mine_out_bg} : ${c_mine_in_bg}), 0);
+          lv_obj_set_style_border_color(id(mine_tile), lv_color_hex(out ? ${c_mine_out_edge} : ${c_mine_in_edge}), 0);
+          lv_obj_set_style_text_color(id(mine_state), lv_color_hex(out ? ${c_mine_out_ink} : ${c_mine_in_ink}), 0);
+
+  - id: !extend dogs_changed
+    then:
+      - script.execute: main_refresh
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: main_refresh
