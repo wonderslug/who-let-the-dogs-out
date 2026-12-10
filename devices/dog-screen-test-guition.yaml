@@ -12,4 +12,5 @@ packages:
   ui_core: !include ../common/ui/lvgl.yaml
   state: !include ../common/dogs_state.yaml
   ui_main: !include ../common/ui/main.yaml
+  ui_main_actions: !include ../common/ui/main_actions.yaml
   ui_debug: !include ../common/ui/debug.yaml

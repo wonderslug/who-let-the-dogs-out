@@ -4,7 +4,11 @@
 # Keys (click the window first):
 #   1 inside   2 possibly_out   3 out   0 unknown
 #   B toggle their_out (starts a 2-minute out_ends_at when turning on)
+#   F make the next tap fail (HA "does not answer"): checks the 5 s timeout + footer error
+#   N toggle the HA connection (api_up): checks "Not connected to next door"
 #   P run the screenshot sequence (also done by `make shots`)
+# Taps are answered like HA would: Ask -> their_req 1 after 300 ms; Your dogs flips
+# their_out after 300 ms (out_ends_at = now + 120, and flips back when it ends).
 # Provides the data layer globals, both time ids and a stub debug_page.
 # =============================================================================
 
@@ -15,7 +19,61 @@ time:
   - {platform: host, id: ha_time}
   - {platform: host, id: sntp_time}
 
+globals:
+  - {id: mock_fail_next, type: bool, initial_value: "false"}
+
 script:
+  # --- stand-ins for the HA events in common/ha.yaml (same ids) ---------------
+  - id: ev_request
+    mode: parallel
+    then:
+      - delay: 300ms
+      - if:
+          condition: {lambda: 'return !id(mock_fail_next);'}
+          then:
+            - lambda: 'id(their_req) = 1;'
+            - script.execute: dogs_changed
+          else:
+            - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "request: failing as asked (F)");'
+  - id: ev_dogs_out
+    mode: parallel
+    then:
+      - delay: 300ms
+      - if:
+          condition: {lambda: 'return !id(mock_fail_next);'}
+          then:
+            - lambda: |-
+                id(their_out) = true;
+                auto t = id(ha_time).now();
+                id(out_ends_at) = t.is_valid() ? (int) t.timestamp + 120 : 0;
+            - script.execute: dogs_changed
+            - script.execute: mock_out_timer
+          else:
+            - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "dogs_out: failing as asked (F)");'
+  - id: ev_dogs_in
+    mode: parallel
+    then:
+      - delay: 300ms
+      - if:
+          condition: {lambda: 'return !id(mock_fail_next);'}
+          then:
+            - script.stop: mock_out_timer
+            - lambda: |-
+                id(their_out) = false;
+                id(out_ends_at) = 0;
+            - script.execute: dogs_changed
+          else:
+            - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "dogs_in: failing as asked (F)");'
+  # HA's timer: switches their_out off by itself when it finishes.
+  - id: mock_out_timer
+    mode: restart
+    then:
+      - delay: 120s
+      - lambda: |-
+          id(their_out) = false;
+          id(out_ends_at) = 0;
+      - script.execute: dogs_changed
+
   # Set the data layer as if HA had sent it, then refresh the UI.
   - id: mock_state
     parameters:
@@ -72,6 +130,14 @@ binary_sensor:
           id(their_out) = !id(their_out);
           auto t = id(ha_time).now();
           id(out_ends_at) = (id(their_out) && t.is_valid()) ? (int) t.timestamp + 120 : 0;
+      - script.execute: dogs_changed
+  - {platform: sdl, id: key_f, key: SDLK_f, internal: true, on_press: [{lambda: 'id(mock_fail_next) = true; ESP_LOGI("mock", "next tap will fail");'}]}
+  - platform: sdl
+    id: key_n
+    key: SDLK_n
+    internal: true
+    on_press:
+      - lambda: 'id(api_up) = !id(api_up);'
       - script.execute: dogs_changed
   - {platform: sdl, id: key_p, key: SDLK_p, internal: true, on_press: [{script.execute: preview_shots}]}
 

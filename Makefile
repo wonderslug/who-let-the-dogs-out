@@ -36,7 +36,7 @@ flash: setup
 	@test -n "$(PORT)" || { echo "No USB serial port found; pass PORT=/dev/cu.*"; exit 1; }
 	$(ESPHOME) run --no-logs --device $(PORT) $(CONFIG)
 
-ota: setup
+ota: build
 	$(ESPHOME) upload --device $(HOST) $(CONFIG)
 
 logs: setup

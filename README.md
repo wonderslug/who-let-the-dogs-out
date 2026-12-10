@@ -24,7 +24,8 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
 
 ## Desktop preview
 
-    make preview    # SDL window on the Mac (brew install sdl2); keys 1/2/3/0 status, B their_out
+    make preview    # SDL window on the Mac (brew install sdl2); keys 1/2/3/0 status, B their_out,
+                    # F fail next tap, N toggle HA connection; the tiles are clickable (mock answers after 300 ms)
     make shots      # writes docs/screens/*.png (compare with docs/mockups/ via scripts/compare.py)
 
 Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant needed
@@ -50,10 +51,12 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
     scripts/ha set input_select.dogs_test_neighbor_request sent
     scripts/ha event esphome.dogs_test_dogs_out
     make ha ARGS="get sensor.dogs_test_neighbor_status"
+    scripts/ha traces automation.dogs_test_neighbor_events 3   # last traces + event data
+    scripts/test-step3.sh       # guided tap test of the two main-screen buttons
 
 ## Boards
 
 | Board | Status |
 |---|---|
-| Guition ESP32-S3-4848S040 | main screen (display only) + debug page (long-press the clock) |
+| Guition ESP32-S3-4848S040 | main screen with working Ask / Your-dogs buttons + debug page (long-press the clock) |
 | Waveshare ESP32-S3-Touch-LCD-4B | stub with TODOs |

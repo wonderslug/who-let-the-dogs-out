@@ -47,14 +47,20 @@ script:
     then:
       - homeassistant.event:
           event: esphome.dogs_${env}_request
+          data:
+            source: screen
   - id: ev_dogs_out
     then:
       - homeassistant.event:
           event: esphome.dogs_${env}_dogs_out
+          data:
+            source: screen
   - id: ev_dogs_in
     then:
       - homeassistant.event:
           event: esphome.dogs_${env}_dogs_in
+          data:
+            source: screen
   - id: ev_ack
     then:
       - homeassistant.event:

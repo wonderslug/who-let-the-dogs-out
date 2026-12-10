@@ -9,6 +9,14 @@ packages:
   globals: !include dogs_globals.yaml
 
 script:
+  - id: api_check
+    then:
+      - if:
+          condition:
+            lambda: 'return id(api_up) != api::global_api_server->is_connected(true);'
+          then:
+            - lambda: 'id(api_up) = api::global_api_server->is_connected(true);'
+            - script.execute: dogs_changed
   # Stamp last_update, then notify the UI.
   - id: dogs_touch
     then:
@@ -47,6 +55,19 @@ script:
             out = (int) epoch;
           }
           id(out_ends_at) = out;
+
+# api_up = Home Assistant is connected (a client that subscribed to states; a
+# logs/CLI client does not count). Checked on connect/disconnect and every second.
+api:
+  on_client_connected:
+    - script.execute: api_check
+  on_client_disconnected:
+    - script.execute: api_check
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: api_check
 
 text_sensor:
   - id: !extend neighbor_status
