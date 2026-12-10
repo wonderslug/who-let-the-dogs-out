@@ -11,7 +11,7 @@
 # over the whole screen instead (it ignores touches). mode restart: a new chime restarts the flashing
 # instead of stacking a second one. If the card is restyled meanwhile (card_gen
 # changes, e.g. On it), the flashing stops at once and the new card keeps its look.
-# Needs main.yaml (card, card_tile, card_icon, card_title, card_sub, card_* globals).
+# Needs main.yaml (card, card_tile, card_icon, card_who, card_title, card_sub, card_* globals).
 # =============================================================================
 
 substitutions:
@@ -59,7 +59,8 @@ script:
                 }
                 if (id(card_gen) != id(chime_flash_gen)) {         // card restyled: leave it alone,
                   lv_obj_set_style_text_color(id(card_sub), lv_color_hex(${c_body}), 0);  // except the subtitle
-                  return;                                          // (main_refresh never sets its colour)
+                  lv_obj_set_style_text_color(id(card_who), lv_color_hex(${c_body}), 0);  // and lead-in
+                  return;                                          // (main_refresh never sets their colour)
                 }
                 const uint32_t bg   = on ? ${c_bring_ink} : id(card_bg);
                 const uint32_t edge = on ? ${c_bring_ink} : id(card_edge);
@@ -71,6 +72,7 @@ script:
                 lv_obj_set_style_border_color(id(card), lv_color_hex(edge), 0);
                 lv_obj_set_style_text_color(id(card_title), lv_color_hex(text), 0);
                 lv_obj_set_style_text_color(id(card_sub), lv_color_hex(sub), 0);
+                lv_obj_set_style_text_color(id(card_who), lv_color_hex(sub), 0);
                 lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(tile), 0);
                 lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(icon), 0);
             - delay: ${chime_flash_ms}ms

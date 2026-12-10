@@ -135,6 +135,8 @@ lvgl:
                         image_recolor_opa: COVER
 
         # ---- 2. STATUS CARD (x 20-460, y 70-300) --------------------------
+        # Text stacks from the top; the dog icon floats in the top-right corner.
+        # card_who ("Neighbor's Dogs are") shows only for the three status states.
         - obj:
             id: card
             x: 20
@@ -145,23 +147,28 @@ lvgl:
             border_width: 2
             bg_opa: COVER
             pad_all: 20
+            pad_top: 24
             outline_width: 0
             shadow_width: 0
             scrollable: false
             layout:
               type: flex
               flex_flow: COLUMN
-              flex_align_main: CENTER
+              flex_align_main: START
               flex_align_cross: START
               flex_align_track: START
-              pad_row: 10
+              pad_row: 2
             widgets:
               - obj:
                   id: card_tile
-                  width: 52
-                  height: 52
+                  floating: true
+                  align: TOP_RIGHT
+                  x: 4
+                  y: -8
+                  width: 44
+                  height: 44
                   styles: st_plain
-                  radius: 14
+                  radius: 12
                   bg_opa: COVER
                   scrollable: false
                   widgets:
@@ -171,8 +178,14 @@ lvgl:
                         align: CENTER
                         image_recolor_opa: COVER
               - label:
+                  id: card_who
+                  hidden: true
+                  text: "Neighbor’s Dogs are"
+                  text_font: font_700_20
+                  text_color: ${c_body}
+              - label:
                   id: card_title
-                  width: 396
+                  width: 330
                   height: 44
                   pad_top: 3
                   long_mode: CLIP
@@ -182,6 +195,7 @@ lvgl:
                   id: card_sub
                   width: 396
                   long_mode: WRAP
+                  pad_top: 6
                   pad_bottom: 2          # line box 23/46 px like the mockup (LVGL: 21/44)
                   text: "Waiting for next door."
                   text_font: font_500_17
@@ -407,9 +421,9 @@ script:
           struct St { uint32_t bg, edge, ink; const char *title, *sub; };
           static const St ST[4] = {
             {${c_unknown_bg}, ${c_unknown_edge}, ${c_unknown_ink}, "Checking…", "Waiting for next door."},
-            {${c_inside_bg},  ${c_inside_edge},  ${c_inside_ink},  "Dogs are inside", "Safe to let yours out."},
-            {${c_possibly_bg}, ${c_possibly_edge}, ${c_possibly_ink}, "Possibly outside", "Their dogs may be in the backyard."},
-            {${c_out_bg},     ${c_out_edge},     ${c_out_ink},     "Dogs are out", "Please wait, or ask them to bring their dogs in."},
+            {${c_inside_bg},  ${c_inside_edge},  ${c_inside_ink},  "Inside", "Safe to let yours out."},
+            {${c_possibly_bg}, ${c_possibly_edge}, ${c_possibly_ink}, "Possibly Outside", "They may be in the backyard."},
+            {${c_out_bg},     ${c_out_edge},     ${c_out_ink},     "Outside", "Please wait, or ask them to bring their dogs in."},
           };
           auto set_text = [](lv_obj_t *o, const char *t) {
             if (strcmp(lv_label_get_text(o), t) != 0) lv_label_set_text(o, t);
@@ -479,6 +493,12 @@ script:
             static const char *const OFF_SUB[4] = {"", "This screen isn't on your Wi-Fi.",
               "Can't reach next door's network.", "Next door's system isn't answering."};
             cs = {${c_unknown_bg}, ${c_unknown_edge}, ${c_unknown_ink}, "No connection", OFF_SUB[off]};
+          }
+          // "Neighbor's Dogs are" + state, only while showing a status (not checking/bring/offline)
+          const bool who = (s != 0) && !bring && !off;
+          if (who != !lv_obj_has_flag(id(card_who), LV_OBJ_FLAG_HIDDEN)) {
+            if (who) lv_obj_clear_flag(id(card_who), LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(id(card_who), LV_OBJ_FLAG_HIDDEN);
           }
           set_text(id(card_title), cs.title);
           set_text(id(card_sub), cs.sub);

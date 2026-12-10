@@ -79,7 +79,7 @@ check_screen "Left tile 'Asked · they're on it' (green), subtitle 'Next door go
 say "3. Override inside: HA clears the request"
 "$HA" select "$OVR" inside >/dev/null
 wait_state "$REQ" none
-check_screen "Card shows 'Dogs are inside', left tile 'No need to ask' (dimmed), normal footer?"
+check_screen "Card shows "Neighbor’s Dogs are" / 'Inside', left tile 'No need to ask' (dimmed), normal footer?"
 
 say "4. Your dogs out, next door asks us to bring them in"
 pause "Tap the Your-dogs tile ONCE ('Letting out')"
@@ -94,7 +94,7 @@ wait_state "$OUR" acknowledged
 expect_traces "$M" 1 "on it tap"
 if traces 1 | grep -q 'event_type=esphome\.dogs_test_ack.*"source": "screen"'; then pass "ack event has source: screen"
 else fail "last trace is not esphome.dogs_test_ack with source: screen"; traces 1 | sed 's/^/   /'; fi
-check_screen "Card back to 'Dogs are inside', left tile 'No need to ask', footer 'You told next door you're bringing yours in'?"
+check_screen "Card back to 'Inside', left tile 'No need to ask', footer 'You told next door you're bringing yours in'?"
 
 say "6. Tap Back in"
 pause "Tap the Your-dogs tile ONCE ('Back in')"
