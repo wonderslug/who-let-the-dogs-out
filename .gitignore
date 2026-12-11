@@ -9,4 +9,5 @@ secrets.yaml
 secrets.yml
 *.secrets.yaml
 .env
-keys/.test/
+keys/
+.test/
