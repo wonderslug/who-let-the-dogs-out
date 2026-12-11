@@ -271,7 +271,7 @@ still uses the old button-card templates, the live package, scripts and automati
 built yet, and the same old items as above are still in HA with `dogs_live_` (the
 `input_boolean`, timers, `input_select`s and `input_number`s for the neighbor and our request,
 `sensor.dogs_live_neighbor_dogs(_are)`, "Dogs Live Neighbor Events", the neighbor parts of
-"Dogs Live Lifecycle", and the live neighbor request phones automation).
+"Dogs Live Lifecycle"; live never had a request phones automation).
 **Do not flash or OTA the live screen** until the checklist below.
 
 ## Live cut-over checklist
@@ -311,8 +311,8 @@ built yet, and the same old items as above are still in HA with `dogs_live_` (th
 7. **Remove the old live items**, the same list as the test removal above with `dogs_live_`:
    the neighbor and our request helpers (`input_boolean`, two timers, two `input_select`s, four
    `input_number`s), `sensor.dogs_live_neighbor_dogs` and `_dogs_are`, "Dogs Live Neighbor
-   Events", the neighbor parts of "Dogs Live Lifecycle", and the old live neighbor request
-   phones automation. Then remove `script.dogs_test_notify_phones` and
+   Events", and the neighbor parts of "Dogs Live Lifecycle" (live has no old request phones
+   automation). Then remove `script.dogs_test_notify_phones` and
    `timer.dogs_test_our_request` (and their live counterparts if present). Keep
    `sensor.dogs_live_neighbor_status`: the screen reads it.
 
