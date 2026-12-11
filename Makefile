@@ -24,7 +24,12 @@ ADDR    ?= $(HOST)
 NETADDR := $(if $(ADDR),$(ADDR),OTA)
 PORT    ?= $(firstword $(wildcard /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.usbmodem*))
 
-.PHONY: setup build flash ota logs clean keys ha preview shots
+.PHONY: setup build flash ota logs clean keys ha preview shots test
+
+# Host-side unit tests for the pure C++ headers (no ESPHome needed).
+test:
+	@mkdir -p .test
+	c++ -std=c++17 -Wall -Icommon tests/household_test.cpp -o .test/household && .test/household
 
 $(ESPHOME): requirements.txt
 	python3 -m venv $(VENV)
