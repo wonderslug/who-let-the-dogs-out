@@ -40,11 +40,15 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
 Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant needed
 (`common/preview_mock.yaml` sets HA's status and drives `common/household_core.yaml` instead).
 
+    make host-run DEVICE=wltdo-test-desk-host   # test neighbor "Desk Test" (wltdo-test-desk) in a
+                    # window, against the real HA: add it in HA as an ESPHome device at the Mac's
+                    # LAN IP, port 6053 (no mDNS, no tunnel, no OTA; common/connectivity_host.yaml)
+
 ## Layout
 
     boards/    hardware only; each provides main_display, main_touch, backlight, chime_play (host-sdl = desktop preview)
     common/    base, ha entities/events, data layer, connectivity (offline detection; connectivity_sim
-               = test-only failure simulation), settings_state (local saved settings, Settings screen), alert (request
+               = test-only failure simulation; connectivity_host = host builds' Wi-Fi stand-in), settings_state (local saved settings, Settings screen), alert (request
                chime), night_mode (night_active from the schedule; night_sim = test-only time offset),
                display_power (backlight: levels, fades, idle dimming, wake_screen), chime_visual (chime_play
                without a speaker), wifi_setup (hotspot, captive portal, saving/forgetting a network;

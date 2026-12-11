@@ -8,6 +8,7 @@
 #              e.g. make flash DEVICE=wltdo-test-bench-guition WG=0, then ADDR=wltdo-test-bench.local
 #   make preview          (desktop window, needs `brew install sdl2`)
 #   make shots            (preview screenshots -> docs/screens/*.png)
+#   make host-run DEVICE=wltdo-test-desk-host   (host build against the real HA, in a window)
 #   make clean | make keys | make ha ARGS="get sensor.x"
 
 DEVICE  ?= wltdo-test-bench-guition
@@ -24,7 +25,7 @@ ADDR    ?= $(HOST)
 NETADDR := $(if $(ADDR),$(ADDR),OTA)
 PORT    ?= $(firstword $(wildcard /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.usbmodem*))
 
-.PHONY: setup build flash ota logs clean keys ha preview shots test
+.PHONY: setup build flash ota logs clean keys ha preview shots test host-run
 
 # Host-side unit tests for the pure C++ headers (no ESPHome needed).
 test:
@@ -80,3 +81,13 @@ shots: setup
 	PREVIEW_SHOTS=1 ESPHOME_SNAPSHOT_DIR=$(CURDIR)/.shots $(PREVIEW_BIN)
 	$(VENV)/bin/python scripts/bmp2png.py .shots docs/screens
 	rm -rf .shots
+
+# Host build of a devices/*-host.yaml against the real HA: compile, then run it in an SDL
+# window (Ctrl-C stops it). NAME is the device's esphome name (wltdo-<env>-<neighbor>),
+# read from the resolved config.
+host-run: setup
+	$(ESPHOME) compile $(CONFIG)
+	@NAME=$$($(ESPHOME) config $(CONFIG) 2>/dev/null | sed -n '/^esphome:/,/^[a-z]/s/^  name: //p'); \
+	  test -n "$$NAME" || { echo "No esphome name in $(CONFIG)"; exit 1; }; \
+	  echo "devices/.esphome/build/$$NAME/.pioenvs/$$NAME/program"; \
+	  exec devices/.esphome/build/$$NAME/.pioenvs/$$NAME/program

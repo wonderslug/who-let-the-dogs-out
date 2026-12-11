@@ -1,0 +1,92 @@
+# Who Let The Dogs Out (WLTDO) - test environment, second screen as a window on the Mac.
+# The real UI and household rules (ESPHome host platform + SDL) against the real Home
+# Assistant: add it in HA as an ESPHome device at the Mac's LAN IP, port 6053 (no mDNS).
+#   make host-run DEVICE=wltdo-test-desk-host
+# No Wi-Fi radio, no tunnel (common/connectivity_host.yaml), no OTA.
+substitutions:
+  env: test
+  neighbor: desk    # slug [a-z0-9]: device wltdo-${env}-${neighbor}, entities wltdo_${env}_${neighbor}_*
+  neighbor_name: "Desk Test"    # display name (HA reads it from the Neighbor name sensor)
+  friendly_name: "WLTDO ${env} ${neighbor}"
+  project_version: "0.1.0"
+  board: host
+  has_wireguard: "false"
+  # Household timing defaults in minutes (common/household_core.yaml; saved once changed)
+  default_back_in_min: "10"
+  default_possibly_min: "5"
+  default_request_min: "2"
+  default_our_request_min: "2"
+
+# As common/base.yaml, minus what the host platform lacks (esp32, ota).
+esphome:
+  name: wltdo-${env}-${neighbor}
+  friendly_name: ${friendly_name}
+  project:
+    name: wonderslug.wltdo
+    version: ${project_version}
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+time:
+  - platform: homeassistant
+    id: ha_time
+  - platform: host           # no SNTP on the host platform; the Mac's clock is already synced
+    id: sntp_time
+
+packages:
+  board: !include ../boards/host-sdl.yaml
+  theme: !include ../common/theme.yaml
+  ha: !include ../common/ha.yaml
+  ui_core: !include ../common/ui/lvgl.yaml
+  state: !include ../common/dogs_state.yaml
+  household_core: !include ../common/household_core.yaml   # the screen owns its dogs and requests
+  household: !include ../common/household.yaml             # ...and shows them to HA
+  connectivity: !include ../common/connectivity_host.yaml
+  wireguard: !include ../common/wireguard_off.yaml
+  settings: !include ../common/settings_state.yaml
+  night_mode: !include ../common/night_mode.yaml
+  display_power: !include ../common/display_power.yaml
+  alert: !include ../common/alert.yaml
+  ui_main: !include ../common/ui/main.yaml
+  ui_main_actions: !include ../common/ui/main_actions.yaml
+  ui_settings: !include ../common/ui/settings.yaml
+  ui_setup: !include ../common/ui/setup.yaml
+  ui_wifi_list: !include ../common/ui/wifi_list.yaml
+  ui_wifi_password: !include ../common/ui/wifi_password.yaml
+  ui_debug_night: !include ../common/ui/debug_night.yaml
+  night_sim: !include ../common/night_sim.yaml                 # test builds only
+
+# The device debug page (common/ui/debug.yaml) reads the Wi-Fi radio, which the host lacks:
+# a stub as in the preview, so the long press on the header clock still opens the Night page.
+lvgl:
+  pages:
+    - id: debug_page
+      bg_color: ${c_bg}
+      widgets:
+        - label: {text: "debug page (device only)", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 16
+            y: 432
+            width: 120
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: debug_night_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Night", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 360
+            y: 432
+            width: 104
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
