@@ -932,7 +932,8 @@ script:
       - lambda: 'id(settings_tab) = 0;'
       - lvgl.page.show: {id: settings_page, animation: NONE, time: 0ms}
 
-  # Dogs: 10/15/20/30/45/60 min. Off-list values (set from HA) step to the nearest option.
+  # Dogs: 10/15/20/30/45/60 min. Off-list values (HA allows 1-60) step to the next option
+  # in that direction; below 10, "-" stays put.
   - id: dogs_minutes_step
     parameters:
       delta: int
@@ -943,10 +944,9 @@ script:
           value: !lambda |-
             static const int OPT[6] = {10, 15, 20, 30, 45, 60};
             const int cur = id(hh_back_in_min);
-            int next = cur;
-            // next option above / below the current value, stopping at 10 and 60
-            if (delta > 0) { next = OPT[5]; for (int o : OPT) if (o > cur) { next = o; break; } }
-            else { next = OPT[0]; for (int i = 5; i >= 0; i--) if (OPT[i] < cur) { next = OPT[i]; break; } }
+            int next = cur;   // no option in that direction: stay
+            if (delta > 0) { for (int o : OPT) if (o > cur) { next = o; break; } }
+            else { for (int i = 5; i >= 0; i--) if (OPT[i] < cur) { next = OPT[i]; break; } }
             return next;
       - script.execute: settings_refresh
 

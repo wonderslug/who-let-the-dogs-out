@@ -6,7 +6,7 @@
 substitutions:
   env: test
   neighbor: desk    # slug [a-z0-9]: device wltdo-${env}-${neighbor}, entities wltdo_${env}_${neighbor}_*
-  neighbor_name: "Desk Test"    # display name (HA reads it from the Neighbor name sensor)
+  neighbor_name: "Desk Test"    # display name (HA reads it from the Neighbor name sensor); no " or \ (it goes into a C++ string literal)
   friendly_name: "WLTDO ${env} ${neighbor}"
   project_version: "0.1.0"
   board: host

@@ -1,8 +1,13 @@
 # Who Let The Dogs Out (WLTDO) - live environment on the Guition ESP32-S3-4848S040.
+#
+# DO NOT flash or OTA this file until the live cut-over. This firmware owns the household
+# state, and the live HA side (package, scripts, automation, Dogs page) does not exist yet:
+# flashed now, the live screen and phones would lose requests. Build only. Follow the
+# "Live cut-over checklist" in docs/state-diagrams.md (see its Migration status).
 substitutions:
   env: live
   neighbor: 1807pasadena   # slug [a-z0-9]: device wltdo-${env}-${neighbor}, entities wltdo_${env}_${neighbor}_*
-  neighbor_name: "Megan & Josh"   # display name (HA reads it from the Neighbor name sensor)
+  neighbor_name: "Megan & Josh"   # display name (HA reads it from the Neighbor name sensor); no " or \ (it goes into a C++ string literal)
   friendly_name: "WLTDO ${env} ${neighbor}"
   ap_ssid: "WLTDO-Setup"   # setup hotspot; the setup screen shows it
   board: guition

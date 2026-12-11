@@ -4,7 +4,7 @@
 substitutions:
   env: test
   neighbor: bench   # slug [a-z0-9]: device wltdo-${env}-${neighbor}, entities wltdo_${env}_${neighbor}_*
-  neighbor_name: "Bench Test"   # display name (HA reads it from the Neighbor name sensor)
+  neighbor_name: "Bench Test"   # display name (HA reads it from the Neighbor name sensor); no " or \ (it goes into a C++ string literal)
   friendly_name: "WLTDO ${env} ${neighbor}"
   ap_ssid: "WLTDO-Setup-Test"   # setup hotspot; the setup screen shows it
   # "none": no network in the YAML, as on live builds (first boot shows the setup screen).

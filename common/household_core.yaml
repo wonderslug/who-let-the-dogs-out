@@ -3,7 +3,8 @@
 # =============================================================================
 # Runs the rules in common/household.h (unit tested: `make test`) on the device and
 # in the desktop preview. The state and the four timing settings are saved globals
-# (hh_*), so "out" and its countdown survive a reboot.
+# (hh_*), so "out" and its countdown survive a reboot. hh_req_to_us_ack_at (saved) keeps
+# the time the request to us was acknowledged, for the footer.
 #
 # After every change `household_changed` copies the state to the data layer globals
 # the UI reads (their_dogs, their_out, out_ends_at, their_req(_at), our_req(_at),
@@ -44,6 +45,7 @@ globals:
   - {id: hh_req_to_us_at,   type: int, restore_value: true, initial_value: "0"}
   - {id: hh_our_req,        type: int, restore_value: true, initial_value: "0"}   # 0 none, 1 asked, 2 acknowledged
   - {id: hh_our_req_at,     type: int, restore_value: true, initial_value: "0"}
+  - {id: hh_req_to_us_ack_at, type: int, restore_value: true, initial_value: "0"} # epoch req_to_us became 2, 0 otherwise (footer time after a reboot)
   # Settings (hh::Settings, minutes), saved
   - {id: hh_back_in_min,     type: int, restore_value: true, initial_value: "${default_back_in_min}"}
   - {id: hh_possibly_min,    type: int, restore_value: true, initial_value: "${default_possibly_min}"}
@@ -63,6 +65,14 @@ script:
           id(dogs_set_their_req).execute(id(hh_req_to_us));
           id(dogs_set_our_req).execute(id(hh_our_req));
           if (id(hh_req_to_us) != 0) id(their_req_at) = id(hh_req_to_us_at);
+          // The ack time is saved here, not in hh::State: stamp it once when the request
+          // becomes acknowledged, clear it with the request, restore their_ack_at from it.
+          if (id(hh_req_to_us) == 2) {
+            if (id(hh_req_to_us_ack_at) == 0) id(hh_req_to_us_ack_at) = id(their_ack_at);
+            id(their_ack_at) = id(hh_req_to_us_ack_at);
+          } else {
+            id(hh_req_to_us_ack_at) = 0;
+          }
           if (id(hh_our_req) != 0) id(our_req_at) = id(hh_our_req_at);
           ESP_LOGD("household", "dogs=%d back_in_at=%d possibly_until=%d req_to_us=%d our_req=%d",
                    id(hh_dogs), id(hh_back_in_at), id(hh_possibly_until), id(hh_req_to_us), id(hh_our_req));

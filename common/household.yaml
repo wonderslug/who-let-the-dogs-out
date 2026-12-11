@@ -14,7 +14,8 @@
 #                  hh_req_to_us changes; the value at boot is only recorded
 #
 # Everything publishes from household_changed, and only when the value changed (the hook
-# runs every second while a countdown is on).
+# runs on every state or setting change and once after boot, and one change touches only
+# some of the values).
 # Needs: household_core.yaml, ha.yaml (ev_request_changed), the substitutions neighbor_name.
 # =============================================================================
 
