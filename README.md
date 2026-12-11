@@ -131,8 +131,7 @@ What HA has for this, per env (`p` = `dogs_live_` / `dogs_test_`):
 | Dogs page (`/lovelace/dogs-test`) | `dogs_hh_*` button-card templates; one row per screen through auto-entities |
 
 Screens are found by device model `wltdo` and the device name "WLTDO <env> <neighbor>", not by
-entity id. A newly adopted screen shows up on the next state change of a listed screen, or after
-reloading template entities. The rules and the migration status are in
+entity id. The list re-renders every minute, so a newly adopted screen shows up within a minute. The rules and the migration status are in
 [docs/state-diagrams.md](docs/state-diagrams.md).
 
 Adding a neighbor: a device file with a new `neighbor` slug and name, a WireGuard peer (next free

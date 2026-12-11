@@ -230,8 +230,8 @@ Built from the screens by a YAML package (copy in [ha/dogs_test_screens.yaml](ha
 | `sensor.p_neighbor_requests` | reachable screens with a request to us sent or acknowledged | `requests`: neighbor, name, state, at |
 | `sensor.p_neighbors_out` | screens whose dogs are out or possibly out | `neighbors`: every screen with its dogs and our request |
 
-A new screen appears on the next state change of a listed screen, or after reloading template
-entities.
+The screens list re-renders every minute (`now()` in the template), so a new screen, or one that
+dropped out during a reload or reconnect, appears within a minute.
 
 ---
 

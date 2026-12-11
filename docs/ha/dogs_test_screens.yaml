@@ -12,9 +12,10 @@
 # is an ESPHome device with model "wltdo" (project wonderslug.wltdo) named
 # "WLTDO <env> <neighbor>"; its sensors are matched by their name suffix.
 #
-# Known limit: integration_entities()/device_entities() register no listeners, so a newly
-# adopted screen appears only on the next state change of a screen already listed, or after a
-# template reload.
+# integration_entities()/device_entities() register no listeners, so without the now() line a
+# screen that is newly adopted, or that drops out once (entry reload, reconnect), would only
+# reappear on the next state change of a screen already listed. now() makes the list re-render
+# every minute, so a screen is back within a minute at most.
 template:
   - sensor:
       - name: Dogs Test Screens
@@ -23,6 +24,7 @@ template:
         state: "ok"
         attributes:
           screens: >-
+            {%- set _refresh = now().minute -%}
             {%- set env = 'test' -%}
             {%- set ns = namespace(devs=[], screens=[]) -%}
             {%- for e in integration_entities('esphome') -%}
