@@ -27,6 +27,11 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
     make test       # unit tests of the household rules (common/household.h), plain c++
     make clean
 
+**Do not flash or OTA `wltdo-live-*` until the live cut-over.** The live HA side (package,
+scripts, automation, Dogs page) is not built yet, so a live screen on this firmware would not
+reach the phones or the Dogs page. `make build` is fine. See the migration status and the
+[live cut-over checklist](docs/state-diagrams.md#live-cut-over-checklist).
+
 ## Desktop preview
 
     make preview    # SDL window on the Mac (brew install sdl2); keys 1/2/3/0 status, B your dogs

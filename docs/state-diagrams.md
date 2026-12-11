@@ -247,15 +247,72 @@ dropped out during a reload or reconnect, appears within a minute.
 
 ## Migration status
 
-The rules above are the target, and the test screens already run them. Until the cut-over,
-these old items are still in HA (per env unless noted):
+The rules above are the target. The test screens already run them, and the old test items
+are **removed** from HA:
 
-- Helpers: `input_boolean.p_neighbor_out`, `timer.p_neighbor_out`, `timer.p_neighbor_request`,
-  the neighbor request and our request `input_select`s, and the four `input_number`s for the
-  neighbor's timings.
-- Sensors: `sensor.p_neighbor_dogs` and `sensor.p_neighbor_dogs_are`.
-- Automations: "Dogs p Neighbor Events", the neighbor parts of "Dogs p Lifecycle", and
-  "Dogs Test Neighbor Request Phones" with `script.dogs_test_notify_phones`.
-- Live: the screen still runs the old firmware, the `/lovelace/dogs` page still uses the old
-  button-card templates, and the live package, scripts and automation are not built yet.
+- Helpers: `input_boolean.dogs_test_neighbor_out`, `timer.dogs_test_neighbor_out`,
+  `timer.dogs_test_neighbor_request`, `input_select.dogs_test_neighbor_request`,
+  `input_select.dogs_test_our_request`, `input_number.dogs_test_neighbor_out_minutes`,
+  `input_number.dogs_test_neighbor_possibly_out_minutes`,
+  `input_number.dogs_test_neighbor_request_minutes`, `input_number.dogs_test_our_request_minutes`.
+- Sensors: `sensor.dogs_test_neighbor_dogs` and `sensor.dogs_test_neighbor_dogs_are`.
+- Automations: "Dogs Test Neighbor Events" and "Dogs Test Neighbor Request Phones" are deleted;
+  "Dogs Test Lifecycle" keeps only our override and its countdown.
+
+Still in HA for the test env, to remove at the cut-over:
+
+- `script.dogs_test_notify_phones` (the phones list is `script.dogs_notify_phones` now).
+- `timer.dogs_test_our_request` (unused).
+
+`sensor.dogs_test_neighbor_status` stays: the screens read it.
+
+Live is not migrated. The live screen still runs the old firmware, the `/lovelace/dogs` page
+still uses the old button-card templates, the live package, scripts and automation are not
+built yet, and the same old items as above are still in HA with `dogs_live_` (the
+`input_boolean`, timers, `input_select`s and `input_number`s for the neighbor and our request,
+`sensor.dogs_live_neighbor_dogs(_are)`, "Dogs Live Neighbor Events", the neighbor parts of
+"Dogs Live Lifecycle", and the live neighbor request phones automation).
+**Do not flash or OTA the live screen** until the checklist below.
+
+## Live cut-over checklist
+
+1. **Timing.** Pick a moment with nothing open: both households' dogs inside, no request either
+   way. The old state is not carried over; the screen starts inside with no request.
+2. **HA package.** Paste [ha/dogs_test_screens.yaml](ha/dogs_test_screens.yaml) as a new
+   `dogs_live_screens.yaml` package with every `test` → `live` (names, unique_ids, entity ids
+   `sensor.dogs_test_*` → `sensor.dogs_live_*`, and `{%- set env = 'test' -%}` → `'live'`).
+   Keep the `{%- set _refresh = now().minute -%}` line, so the list re-renders every minute.
+   Reload template entities.
+3. **Scripts.** Copy each and change every hard-coded `dogs_test_` / `wltdo_test_`:
+   - `script.dogs_test_ack_requests` → `script.dogs_live_ack_requests`: alias, description,
+     `state_attr('sensor.dogs_test_screens', ...)` → `sensor.dogs_live_screens`, and the action
+     `esphome.wltdo_test_{{ repeat.item }}_acknowledge_request` → `esphome.wltdo_live_...`.
+   - `script.dogs_test_ask_neighbor` → `script.dogs_live_ask_neighbor`: alias, description, and
+     the action `esphome.wltdo_test_{{ neighbor }}_ask_bring_in` → `esphome.wltdo_live_...`.
+4. **Automation.** Copy "Dogs test Screen Request Phones" to "Dogs live Screen Request Phones"
+   and change:
+   - variables: `tag: dogs_test_neighbor_request` → `dogs_live_neighbor_request`,
+     `act_on_it: DOGS_TEST_SCREEN_ON_IT` → `DOGS_LIVE_SCREEN_ON_IT`,
+     `act_back_in: DOGS_TEST_SCREEN_BACK_IN` → `DOGS_LIVE_SCREEN_BACK_IN`,
+     `page: /lovelace/dogs-test` → `/lovelace/dogs`;
+   - triggers: `esphome.dogs_test_request` (both) → `esphome.dogs_live_request`,
+     `sensor.dogs_test_neighbor_requests` → `sensor.dogs_live_neighbor_requests`, and the two
+     `mobile_app_notification_action` actions to the new `DOGS_LIVE_SCREEN_*` ids;
+   - actions: `sensor.dogs_test_neighbor_requests`, `sensor.dogs_test_status`,
+     `script.dogs_test_ack_requests`, `input_select.dogs_test_override` → their `dogs_live_`
+     ids; alias and description.
+5. **Dogs page.** Replace the live view's (`/lovelace/dogs`) stack with a copy of the dogs-test
+   one: every `variables.p: dogs_test_` → `dogs_live_`, and in the auto-entities
+   `filter.template` both `sensor.dogs_test_neighbors_out` and `'p': 'dogs_test_'` → live
+   (a Jinja filter can't read the card variables).
+6. **Flash.** `make ota DEVICE=wltdo-live-1807pasadena-guition` (through the tunnel). Then in
+   HA re-adopt the screen: the device is now "WLTDO live 1807pasadena" (new name), so add the new
+   ESPHome entry and delete the old one. Check that `sensor.dogs_live_screens` lists it.
+7. **Remove the old live items**, the same list as the test removal above with `dogs_live_`:
+   the neighbor and our request helpers (`input_boolean`, two timers, two `input_select`s, four
+   `input_number`s), `sensor.dogs_live_neighbor_dogs` and `_dogs_are`, "Dogs Live Neighbor
+   Events", the neighbor parts of "Dogs Live Lifecycle", and the old live neighbor request
+   phones automation. Then remove `script.dogs_test_notify_phones` and
+   `timer.dogs_test_our_request` (and their live counterparts if present). Keep
+   `sensor.dogs_live_neighbor_status`: the screen reads it.
 

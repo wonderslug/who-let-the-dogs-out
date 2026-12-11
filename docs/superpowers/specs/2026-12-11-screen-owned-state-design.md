@@ -126,7 +126,8 @@ compare against the device clock (`ha_time`, falling back to `sntp_time`).
   - The screen's On it → `acknowledged`. This works offline, since it is the neighbor's own
     answer.
   - Cleared to `none` when `dogs` becomes inside, or after `our_request_minutes`.
-  - Back in while asked passes through `acknowledged` first, as today.
+  - Back in while asked clears our request straight to `none` (no `acknowledged` step in
+    between); nothing in HA depends on that middle step.
 - The request alert (chime, wake) and the "Bring yours in?" card fire while `dogs` is out **or
   possibly out**. Today they need `their_out` (out only), and auto back in cleared the request.
   Now the request stays open through possibly out, because you said we can ask neighbors whose
