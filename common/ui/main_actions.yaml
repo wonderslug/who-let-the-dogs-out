@@ -11,8 +11,9 @@
 #   Ask        tappable when status_code is 2 or 3, their_req is 0 and the API is up.
 #              Runs hh_ask; taps are then ignored for 3 s.
 #   On it      runs hh_on_it. Works offline (it is the neighbor's own answer).
-#   Your dogs  runs hh_let_out / hh_back_in from their_out at the moment of the tap.
-#              Works offline; the countdown runs on the device.
+#   Your dogs  runs hh_back_in while their_dogs is out or possibly out, otherwise
+#              hh_let_out. Works offline; the countdown runs on the device. Taps are
+#              then ignored for 1 s, so a quick double tap doesn't undo itself.
 #   API down   (api_up false) Ask does nothing. Offline screen showing (offline_reason > 0):
 #              ignored. Before that (the first ${offline_delay} s of an outage) the footer
 #              says "Couldn't reach next door. Try again." for 5 s.
@@ -70,16 +71,18 @@ script:
             - delay: 3s
 
   - id: main_tap_mine
+    mode: single                        # a second tap during the 1 s lockout is dropped
     then:
       - if:
           condition:
-            lambda: 'return id(their_out);'
+            lambda: 'return id(their_dogs) != 0;'
           then:
             - logger.log: "tap: your dogs -> back in"
             - script.execute: hh_back_in
           else:
             - logger.log: "tap: your dogs -> letting out"
             - script.execute: hh_let_out
+      - delay: 1s
 
   - id: main_footer_error
     mode: restart

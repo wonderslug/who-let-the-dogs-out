@@ -243,6 +243,24 @@ script:
           id(hh_our_req_at) = oreq ? now : 0;
       - script.execute: household_changed
 
+  # Our dogs possibly out (the countdown ended), with or without an open "Bring yours in?".
+  - id: mock_possibly_shot
+    parameters:
+      oreq: int
+      settle: int
+      name: string
+    then:
+      - script.execute: {id: mock_state, status: 1, out: false, secs: 0, treq: 0, oreq: !lambda 'return oreq;'}
+      - lambda: |-
+          auto t = id(ha_time).now();
+          id(hh_dogs) = hh::POSSIBLY_OUT;
+          id(hh_possibly_until) = t.is_valid() ? (int) t.timestamp + id(hh_possibly_min) * 60 : 0;
+      - script.execute: household_changed
+      - delay: !lambda 'return settle;'
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+
   - id: mock_shot
     parameters:
       status: int
@@ -322,6 +340,12 @@ script:
       - delay: 300ms
       - script.execute: {id: mock_shot, status: 1, out: true,  secs: 487, treq: 0, oreq: 2, settle: 700, name: "main-bring-in-on-it.bmp"}
       - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_possibly_shot, oreq: 0, settle: 700, name: "main-mine-possibly-out.bmp"}
+      - script.wait: mock_possibly_shot
+      - delay: 300ms
+      - script.execute: {id: mock_possibly_shot, oreq: 1, settle: 2800, name: "main-bring-in-possibly-out.bmp"}
+      - script.wait: mock_possibly_shot
       - delay: 300ms
       - script.execute: {id: mock_state, status: 1, out: false, secs: 0, treq: 0, oreq: 0}
       - delay: 300ms

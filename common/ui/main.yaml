@@ -443,6 +443,7 @@ script:
           int s = id(status_code);
           if (s < 0 || s > 3 || !fresh || off) s = 0;
           const bool out = id(their_out);
+          const bool maybe = id(their_dogs) == 1;            // possibly out: Back in, like out
           const bool api = id(api_up);
           const bool can_ask = (s == 2 || s == 3);
           // Requests that are shown: theirs only while next door may be out, ours only
@@ -471,6 +472,8 @@ script:
               snprintf(buf, sizeof buf, "Auto back in --:--");
             }
             set_text(id(mine_action), buf);
+          } else if (maybe) {
+            set_text(id(mine_action), "May still be outside");
           } else {
             set_text(id(mine_action), "Lets next door know");
           }
@@ -510,8 +513,8 @@ script:
             "Ask unavailable"};
           set_text(id(ask_label), LEFT[left]);
 
-          set_text(id(mine_label), out ? "YOUR DOGS · OUT" : "YOUR DOGS · IN");
-          set_text(id(mine_state), out ? "Back in" : "Letting out");
+          set_text(id(mine_label), out ? "YOUR DOGS · OUT" : maybe ? "YOUR DOGS · MAYBE OUT" : "YOUR DOGS · IN");
+          set_text(id(mine_state), (out || maybe) ? "Back in" : "Letting out");
 
           // Footer: default -> their_out -> their_req 1 -> their_req 2 -> our_req 1 -> our_req 2
           // -> "Couldn't reach" (step 3) -> offline footer on top of everything.
@@ -540,7 +543,7 @@ script:
           // Styles: only when the state combination changes
           const bool left_tap = (left == 1 && api && !off) || left == 4;
           static int last_key = -1;
-          const int key = s | (out << 2) | (left_tap << 3) | (left << 6) | (bring << 10) | (off << 11);
+          const int key = s | (out << 2) | (left_tap << 3) | (left << 6) | (bring << 10) | (off << 11) | (maybe << 14);
           if (key == last_key) return;
           last_key = key;
 
@@ -579,10 +582,14 @@ script:
           lv_obj_set_style_image_recolor(id(ask_icon), lv_color_hex(tl.ink), 0);
           lv_obj_set_style_text_color(id(ask_label), lv_color_hex(tl.ink), 0);
 
-          set_bg(id(mine_tile), out ? ${c_mine_out_bg} : ${c_mine_in_bg}, true);   // always tappable, offline too
+          // Your dogs: out (blue), possibly out (the status card's amber), inside (neutral)
+          const uint32_t m_bg = out ? ${c_mine_out_bg} : maybe ? ${c_possibly_bg} : ${c_mine_in_bg};
+          const uint32_t m_edge = out ? ${c_mine_out_edge} : maybe ? ${c_possibly_edge} : ${c_mine_in_edge};
+          const uint32_t m_ink = out ? ${c_mine_out_ink} : maybe ? ${c_possibly_ink} : ${c_mine_in_ink};
+          set_bg(id(mine_tile), m_bg, true);   // always tappable, offline too
           lv_obj_set_style_opa(id(mine_tile), LV_OPA_COVER, 0);
-          lv_obj_set_style_border_color(id(mine_tile), lv_color_hex(out ? ${c_mine_out_edge} : ${c_mine_in_edge}), 0);
-          lv_obj_set_style_text_color(id(mine_state), lv_color_hex(out ? ${c_mine_out_ink} : ${c_mine_in_ink}), 0);
+          lv_obj_set_style_border_color(id(mine_tile), lv_color_hex(m_edge), 0);
+          lv_obj_set_style_text_color(id(mine_state), lv_color_hex(m_ink), 0);
 
           // Offline check row: layers before the failed one ok, the failed one bad, after it dim.
           lv_obj_set_hidden(id(card_checks), off == 0);
