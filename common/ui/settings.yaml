@@ -7,9 +7,8 @@
 # Local settings live in common/settings_state.yaml (saved on the device); each
 # control writes through its setters (settings_set_bool / settings_step /
 # settings_set), which run settings_changed, which refreshes this page.
-# The Dogs tab is Home Assistant's input_number (back_in_min): a step updates the
-# display at once, sends esphome.dogs_${env}_back_in_minutes 1.5 s after the last
-# press and reverts the display if HA has not matched it 5 s later.
+# The Dogs tab edits the screen-owned auto back in time (hh_set_setting("back_in"),
+# common/household_core.yaml); the value changes and is saved at once.
 # The Wi-Fi tab reads wifi_ssid / wifi_rssi / offline_reason (connectivity_core.yaml).
 # Choose opens Choose Wi-Fi (common/ui/wifi_list.yaml, Back returns here); Forget opens the
 # confirmation dialog (fg_dialog), whose Forget runs wifi_forget and shows the setup screen.
@@ -20,7 +19,6 @@
 globals:
   - {id: settings_tab, type: int, initial_value: "0"}            # 0 Alerts .. 4 Wi-Fi
   - {id: settings_test_played, type: bool, initial_value: "false"} # "Played once" after Test
-  - {id: dogs_pending_min, type: int, initial_value: "0"}        # value shown while waiting for HA, 0 = none
 
 lvgl:
   style_definitions:
@@ -934,42 +932,22 @@ script:
       - lambda: 'id(settings_tab) = 0;'
       - lvgl.page.show: {id: settings_page, animation: NONE, time: 0ms}
 
-  # Dogs: 10/15/20/30/45/60 min. Off-list HA values step to the nearest option.
+  # Dogs: 10/15/20/30/45/60 min. Off-list values (set from HA) step to the nearest option.
   - id: dogs_minutes_step
     parameters:
       delta: int
     then:
-      - lambda: |-
-          static const int OPT[6] = {10, 15, 20, 30, 45, 60};
-          const int cur = id(dogs_pending_min) > 0 ? id(dogs_pending_min) : id(back_in_min);
-          int next = cur;
-          // next option above / below the current value, stopping at 10 and 60
-          if (delta > 0) { next = OPT[5]; for (int o : OPT) if (o > cur) { next = o; break; } }
-          else { next = OPT[0]; for (int i = 5; i >= 0; i--) if (OPT[i] < cur) { next = OPT[i]; break; } }
-          id(dogs_pending_min) = next;
-      - script.execute: settings_refresh
-      - script.execute: dogs_minutes_send
-
-  - id: dogs_minutes_send
-    mode: restart                     # each press restarts the 1.5 s wait
-    then:
-      - delay: 1500ms
-      - logger.log:
-          format: "settings: auto back in -> %d min"
-          args: ['id(dogs_pending_min)']
       - script.execute:
-          id: ev_back_in_minutes
-          minutes: !lambda 'return id(dogs_pending_min);'
-      - wait_until:
-          condition:
-            lambda: 'return id(back_in_min) == id(dogs_pending_min);'
-          timeout: 5s
-      - if:
-          condition:
-            lambda: 'return id(back_in_min) != id(dogs_pending_min);'
-          then:
-            - logger.log: "settings: HA did not confirm the auto back in time, showing HA's value"
-      - lambda: 'id(dogs_pending_min) = 0;'
+          id: hh_set_setting
+          name: back_in
+          value: !lambda |-
+            static const int OPT[6] = {10, 15, 20, 30, 45, 60};
+            const int cur = id(hh_back_in_min);
+            int next = cur;
+            // next option above / below the current value, stopping at 10 and 60
+            if (delta > 0) { next = OPT[5]; for (int o : OPT) if (o > cur) { next = o; break; } }
+            else { next = OPT[0]; for (int i = 5; i >= 0; i--) if (OPT[i] < cur) { next = OPT[i]; break; } }
+            return next;
       - script.execute: settings_refresh
 
   - id: settings_refresh
@@ -1020,8 +998,8 @@ script:
           set_text(id(st_dim_val), ${dim_after_label});
           set_sw(id(sw_wake), id(wake_on_request));
 
-          // Dogs (HA's value, or the one waiting to be sent)
-          const int mins = id(dogs_pending_min) > 0 ? id(dogs_pending_min) : id(back_in_min);
+          // Dogs (the screen's own setting)
+          const int mins = id(hh_back_in_min);
           char buf[24];
           if (mins > 0) snprintf(buf, sizeof buf, "%d min", mins); else snprintf(buf, sizeof buf, "--");
           set_text(id(st_dogs_val), buf);

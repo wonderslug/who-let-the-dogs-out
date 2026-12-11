@@ -1,19 +1,20 @@
 # =============================================================================
 # REQUEST ALERT - chime while next door asks us to bring our dogs in
 # =============================================================================
-# Runs while our_req is 1 (asked), their_out is true, the API is up and HA's states
-# are fresh: exactly when main.yaml shows the "Bring yours in?" card.
+# Runs while our_req is 1 (asked), their_dogs is out or possibly out, the API is up and
+# HA's states are fresh. (main.yaml shows the "Bring yours in?" card without the last two:
+# the request is local state.)
 #   start  wake_screen (if wake_on_request), back to the main page, chime now, then
 #          every chime interval
 #          (only once with "once")
-#   stop   our_req leaves 1 (On it / HA cleared it), their_out false, API or any
+#   stop   our_req leaves 1 (On it / expired), their_dogs inside, API or any
 #          other connectivity layer down (connectivity_core.yaml)
 #   muted  (${chime_muted}: chime off, or night without night_chime): the alert
 #          runs silently, no chime_play and no header pill; card and wake still happen.
 #          Unmuting while it runs chimes at once and restarts the interval.
 # The only board call is chime_play (each board provides it; see CLAUDE.md).
 # The pill (hdr_pill in main.yaml) replaces the header clock while chiming.
-# Needs: data layer (our_req, their_out, api_up, dogs_changed), settings_state.yaml,
+# Needs: data layer (our_req, their_dogs, api_up, dogs_changed), settings_state.yaml,
 # night_mode.yaml (night_changed), display_power.yaml (wake_screen), main.yaml (hdr_clock, hdr_pill, hdr_pill_text).
 # =============================================================================
 
@@ -27,7 +28,7 @@ script:
       - lambda: |-
           // api_up is false whenever any connectivity layer is down, so offline stops the alert;
           // after reconnecting it waits for HA's current states (ha_fresh).
-          const bool want = id(our_req) == 1 && id(their_out) && id(api_up) && id(ha_fresh);
+          const bool want = id(our_req) == 1 && id(their_dogs) != 0 && id(api_up) && id(ha_fresh);
           const bool muted = ${chime_muted};
           const bool was_muted = id(alert_muted);
           id(alert_muted) = muted;

@@ -2,34 +2,26 @@
 # MAIN PAGE ACTIONS - what the two tiles do when tapped (portable, all boards)
 # =============================================================================
 # The tiles are LVGL buttons declared in main.yaml; their on_click only runs
-# main_tap_left / main_tap_mine below. Taps send an event to HA (ev_request,
-# ev_ack, ev_dogs_out, ev_dogs_in) and never change the screen themselves: the
-# screen changes when HA reports the new state, which arrives through the data
-# layer (their_out, their_req, our_req) and dogs_changed.
+# main_tap_left / main_tap_mine below. Taps run the household scripts
+# (common/household_core.yaml), which change the screen-owned state at once; the
+# screen redraws from household_changed -> dogs_changed.
 #
-#   Left tile  is "On it" while our_req is 1, their_out is true and the API is up
+#   Left tile  is "On it" while our_req is 1 and their_dogs is out or possibly out
 #              (main_tap_ack), otherwise the Ask tile (main_tap_ask).
 #   Ask        tappable when status_code is 2 or 3, their_req is 0 and the API is up.
-#              Taps are then ignored for 3 s.
-#   On it      sends ev_ack, shows "Sending…" until our_req leaves 1, or for 5 s at
-#              most. On timeout the footer says so for 5 s.
-#   Your dogs  tappable when the API is up. Sends dogs_out / dogs_in from their_out
-#              at the moment of the tap, shows "Sending…" until their_out takes the
-#              expected value, or for 5 s at most. On timeout the footer says so for 5 s.
-#              Back in while our_req is 1 also sends ev_ack (before dogs_in), so an open
-#              request counts as acknowledged even if On it was never tapped.
-#   API down   (api_up false) taps send nothing. Offline screen showing (offline_reason > 0):
-#              taps are ignored. Before that (the first ${offline_delay} s of an outage) the
-#              footer says "Couldn't reach next door. Try again." for 5 s.
+#              Runs hh_ask; taps are then ignored for 3 s.
+#   On it      runs hh_on_it. Works offline (it is the neighbor's own answer).
+#   Your dogs  runs hh_let_out / hh_back_in from their_out at the moment of the tap.
+#              Works offline; the countdown runs on the device.
+#   API down   (api_up false) Ask does nothing. Offline screen showing (offline_reason > 0):
+#              ignored. Before that (the first ${offline_delay} s of an outage) the footer
+#              says "Couldn't reach next door. Try again." for 5 s.
 #
-# Needs from the data layer: api_up, status_code, their_req, our_req, their_out and
-# the scripts ev_request / ev_ack / ev_dogs_out / ev_dogs_in (ha.yaml, or the preview mock).
+# Needs from the data layer: api_up, offline_reason, status_code, their_req, our_req,
+# their_dogs, their_out, and the hh_* scripts (household_core.yaml).
 # =============================================================================
 
 globals:
-  - {id: mine_sending, type: bool, initial_value: "false"}   # Your-dogs tile is waiting for HA
-  - {id: mine_expect,  type: bool, initial_value: "false"}   # their_out value that confirms the tap
-  - {id: ack_sending,  type: bool, initial_value: "false"}   # On-it tile is waiting for HA
   - {id: footer_error, type: bool, initial_value: "false"}   # show "Couldn't reach next door"
 
 script:
@@ -37,18 +29,19 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return !id(api_up);'
-          then:
-            - script.execute: main_tap_unreachable
-      - if:
-          condition:
-            lambda: 'return id(our_req) == 1 && id(their_out) && id(api_up);'
+            lambda: 'return id(our_req) == 1 && id(their_dogs) != 0;'
           then:
             - script.execute: main_tap_ack
           else:
-            - script.execute: main_tap_ask
+            - if:
+                condition:
+                  lambda: 'return !id(api_up);'
+                then:
+                  - script.execute: main_tap_unreachable
+                else:
+                  - script.execute: main_tap_ask
 
-  # A tap while the API is down: ignored on the offline screen, otherwise say so.
+  # An Ask tap while the API is down: ignored on the offline screen, otherwise say so.
   - id: main_tap_unreachable
     then:
       - if:
@@ -61,24 +54,9 @@ script:
             - logger.log: "tap: ignored (offline screen)"
 
   - id: main_tap_ack
-    mode: single                        # taps during "sending" are dropped
     then:
-      - logger.log: "tap: on it -> ack"
-      - lambda: 'id(ack_sending) = true;'
-      - script.execute: ev_ack
-      - script.execute: main_refresh
-      - wait_until:
-          condition:
-            lambda: 'return id(our_req) != 1;'
-          timeout: 5s
-      - lambda: 'id(ack_sending) = false;'
-      - if:
-          condition:
-            lambda: 'return id(our_req) == 1;'
-          then:
-            - logger.log: "tap: no confirmation from HA in 5 s"
-            - script.execute: main_footer_error
-      - script.execute: main_refresh
+      - logger.log: "tap: on it"
+      - script.execute: hh_on_it
 
   - id: main_tap_ask
     mode: single                        # a second tap during the 3 s lockout is dropped
@@ -87,55 +65,21 @@ script:
           condition:
             lambda: 'return (id(status_code) == 2 || id(status_code) == 3) && id(their_req) == 0 && id(api_up);'
           then:
-            - logger.log: "tap: ask -> request"
-            - script.execute: ev_request
+            - logger.log: "tap: ask"
+            - script.execute: hh_ask
             - delay: 3s
 
   - id: main_tap_mine
-    mode: single                        # taps during "sending" are dropped
     then:
       - if:
           condition:
-            lambda: 'return !id(api_up);'
+            lambda: 'return id(their_out);'
           then:
-            - script.execute: main_tap_unreachable
-      - if:
-          condition:
-            lambda: 'return id(api_up);'
-          then:
-            - lambda: |-
-                id(mine_expect) = !id(their_out);
-                id(mine_sending) = true;
-            - if:
-                condition:
-                  lambda: 'return !id(mine_expect);'      # was out -> now in
-                then:
-                  # Bringing them in answers an open "Bring yours in?": ack first, so HA
-                  # (queued automation) marks it acknowledged before dogs_in clears it.
-                  - if:
-                      condition:
-                        lambda: 'return id(our_req) == 1;'
-                      then:
-                        - logger.log: "tap: your dogs -> ack (open request)"
-                        - script.execute: ev_ack
-                  - logger.log: "tap: your dogs -> dogs_in"
-                  - script.execute: ev_dogs_in
-                else:
-                  - logger.log: "tap: your dogs -> dogs_out"
-                  - script.execute: ev_dogs_out
-            - script.execute: main_refresh
-            - wait_until:
-                condition:
-                  lambda: 'return id(their_out) == id(mine_expect);'
-                timeout: 5s
-            - lambda: 'id(mine_sending) = false;'
-            - if:
-                condition:
-                  lambda: 'return id(their_out) != id(mine_expect);'
-                then:
-                  - logger.log: "tap: no confirmation from HA in 5 s"
-                  - script.execute: main_footer_error
-            - script.execute: main_refresh
+            - logger.log: "tap: your dogs -> back in"
+            - script.execute: hh_back_in
+          else:
+            - logger.log: "tap: your dogs -> letting out"
+            - script.execute: hh_let_out
 
   - id: main_footer_error
     mode: restart

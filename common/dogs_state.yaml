@@ -2,8 +2,9 @@
 # DATA LAYER - the only place that reads the raw HA imports (common/ha.yaml)
 # =============================================================================
 # Globals and the dogs_changed hook live in dogs_globals.yaml (also used by the
-# desktop preview). This file maps the HA entities onto them. api_up comes from
-# common/connectivity.yaml.
+# desktop preview). This file maps HA's neighbor_status (our dogs) onto
+# status_code. The screen's own side (their dogs, the requests, back_in_min) comes
+# from common/household_core.yaml. api_up comes from common/connectivity.yaml.
 # =============================================================================
 
 packages:
@@ -19,36 +20,6 @@ script:
           id(last_update) = t.is_valid() ? (int) t.timestamp : 0;
       - script.execute: dogs_changed
 
-  # out_ends_at = finishes_at (ISO 8601) while the timer is active, else 0.
-  - id: dogs_update_end
-    then:
-      - lambda: |-
-          const std::string &s = id(neighbor_out_finishes_at).state;
-          int out = 0;
-          int Y, M, D, h, m, sec;
-          if (id(neighbor_out_timer).state == "active" && s.size() >= 19 &&
-              sscanf(s.c_str(), "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) == 6 && Y >= 2000) {
-            // days since 1970-01-01 (proleptic Gregorian)
-            int y = Y - (M <= 2);
-            int era = y / 400;
-            int yoe = y - era * 400;
-            int doy = (153 * (M + (M > 2 ? -3 : 9)) + 2) / 5 + D - 1;
-            int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-            int64_t days = (int64_t) era * 146097 + doe - 719468;
-            int64_t epoch = days * 86400 + h * 3600 + m * 60 + sec;
-            // UTC offset after the seconds (skips fractional digits): "+00:00", "-05:00", "Z"
-            size_t p = s.find_first_of("+-Z", 19);
-            if (p != std::string::npos && s[p] != 'Z') {
-              int oh = 0, om = 0;
-              if (sscanf(s.c_str() + p + 1, "%d:%d", &oh, &om) >= 1) {
-                int off = oh * 3600 + om * 60;
-                epoch -= (s[p] == '-') ? -off : off;
-              }
-            }
-            out = (int) epoch;
-          }
-          id(out_ends_at) = out;
-
 text_sensor:
   - id: !extend neighbor_status
     on_value:
@@ -58,37 +29,4 @@ text_sensor:
           else if (x == "possibly_out") id(status_code) = 2;
           else if (x == "out") id(status_code) = 3;
           else id(status_code) = 0;
-      - script.execute: dogs_touch
-  - id: !extend neighbor_request
-    on_value:
-      - script.execute:
-          id: dogs_set_their_req
-          v: !lambda 'return x == "sent" ? 1 : x == "acknowledged" ? 2 : 0;'
-      - script.execute: dogs_touch
-  - id: !extend our_request
-    on_value:
-      - script.execute:
-          id: dogs_set_our_req
-          v: !lambda 'return x == "asked" ? 1 : x == "acknowledged" ? 2 : 0;'
-      - script.execute: dogs_touch
-  # The timer state and finishes_at arrive as separate messages; recompute on both.
-  - id: !extend neighbor_out_timer
-    on_value:
-      - script.execute: dogs_update_end
-      - script.execute: dogs_touch
-  - id: !extend neighbor_out_finishes_at
-    on_value:
-      - script.execute: dogs_update_end
-      - script.execute: dogs_touch
-
-binary_sensor:
-  - id: !extend neighbor_out
-    on_state:
-      - lambda: 'id(their_out) = x;'
-      - script.execute: dogs_touch
-
-sensor:
-  - id: !extend neighbor_out_minutes
-    on_value:
-      - lambda: 'id(back_in_min) = std::isnan(x) ? 0 : (int) roundf(x);'
       - script.execute: dogs_touch

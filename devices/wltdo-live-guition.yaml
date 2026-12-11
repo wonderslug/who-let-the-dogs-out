@@ -11,6 +11,11 @@ substitutions:
   wg_psk: !secret wg_psk_live
   ha_ip: !secret ha_ip
   admin_ip: !secret admin_ip     # the Mac for make ota / make logs through the tunnel
+  # Household timing defaults in minutes (common/household_core.yaml; saved once changed)
+  default_back_in_min: "15"
+  default_possibly_min: "5"
+  default_request_min: "20"
+  default_our_request_min: "20"
 
 packages:
   board: !include ../boards/guition-4848s040.yaml
@@ -20,6 +25,7 @@ packages:
   ha: !include ../common/ha.yaml
   ui_core: !include ../common/ui/lvgl.yaml
   state: !include ../common/dogs_state.yaml
+  household_core: !include ../common/household_core.yaml   # the screen owns its dogs and requests
   connectivity: !include ../common/connectivity.yaml
   wireguard: !include ../common/${ 'wireguard' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # after connectivity
   settings: !include ../common/settings_state.yaml

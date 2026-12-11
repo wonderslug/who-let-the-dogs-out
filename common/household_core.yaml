@@ -1,0 +1,167 @@
+# =============================================================================
+# HOUSEHOLD STATE (portable part) - the screen owns its dogs and requests
+# =============================================================================
+# Runs the rules in common/household.h (unit tested: `make test`) on the device and
+# in the desktop preview. The state and the four timing settings are saved globals
+# (hh_*), so "out" and its countdown survive a reboot.
+#
+# After every change `household_changed` copies the state to the data layer globals
+# the UI reads (their_dogs, their_out, out_ends_at, their_req(_at), our_req(_at),
+# back_in_min; dogs_globals.yaml), runs dogs_changed and flushes the preferences
+# (settings_save). Extend it with `- id: !extend household_changed`.
+#
+# Scripts:
+#   hh_let_out, hh_back_in, hh_ask, hh_on_it   taps (common/ui/main_actions.yaml)
+#   hh_ack_request, hh_ask_bring_in            HA actions (and the preview keys)
+#   hh_set_setting(name, value)                back_in | possibly | request | our_request (minutes)
+# A 1 s interval runs hh::tick (countdown, possibly out, request expiry); its first run
+# also fills the data layer from the saved state (no on_boot here: it would merge with
+# the device file's own).
+# Time: ha_time, falling back to sntp_time; 0 (nothing expires) while neither is valid.
+#
+# Needs: dogs_globals.yaml (data layer), settings_state.yaml (settings_save),
+# connectivity_core.yaml (api_up, ha_fresh), ha_time / sntp_time, and the substitutions
+# default_back_in_min, default_possibly_min, default_request_min, default_our_request_min.
+# =============================================================================
+
+esphome:
+  includes:
+    - ../common/household.h
+
+substitutions:
+  # C++ snippets for the lambdas below: load / store the saved state, the settings, the time.
+  hh_load: 'hh::State s{id(hh_dogs), id(hh_back_in_at), id(hh_possibly_until), id(hh_req_to_us), id(hh_req_to_us_at), id(hh_our_req), id(hh_our_req_at)};'
+  hh_store: 'id(hh_dogs) = s.dogs; id(hh_back_in_at) = s.back_in_at; id(hh_possibly_until) = s.possibly_until; id(hh_req_to_us) = s.req_to_us; id(hh_req_to_us_at) = s.req_to_us_at; id(hh_our_req) = s.our_req; id(hh_our_req_at) = s.our_req_at;'
+  hh_cfg: 'const hh::Settings cfg{id(hh_back_in_min), id(hh_possibly_min), id(hh_request_min), id(hh_our_request_min)};'
+  hh_now: 'auto hh_t = id(ha_time).now(); if (!hh_t.is_valid()) hh_t = id(sntp_time).now(); const int now = hh_t.is_valid() ? (int) hh_t.timestamp : 0;'
+
+globals:
+  # State (hh::State), saved
+  - {id: hh_dogs,           type: int, restore_value: true, initial_value: "0"}   # 0 inside, 1 possibly out, 2 out
+  - {id: hh_back_in_at,     type: int, restore_value: true, initial_value: "0"}   # epoch, 0 when not counting down
+  - {id: hh_possibly_until, type: int, restore_value: true, initial_value: "0"}   # epoch, 0 when not possibly out
+  - {id: hh_req_to_us,      type: int, restore_value: true, initial_value: "0"}   # 0 none, 1 sent, 2 acknowledged
+  - {id: hh_req_to_us_at,   type: int, restore_value: true, initial_value: "0"}
+  - {id: hh_our_req,        type: int, restore_value: true, initial_value: "0"}   # 0 none, 1 asked, 2 acknowledged
+  - {id: hh_our_req_at,     type: int, restore_value: true, initial_value: "0"}
+  # Settings (hh::Settings, minutes), saved
+  - {id: hh_back_in_min,     type: int, restore_value: true, initial_value: "${default_back_in_min}"}
+  - {id: hh_possibly_min,    type: int, restore_value: true, initial_value: "${default_possibly_min}"}
+  - {id: hh_request_min,     type: int, restore_value: true, initial_value: "${default_request_min}"}
+  - {id: hh_our_request_min, type: int, restore_value: true, initial_value: "${default_our_request_min}"}
+
+script:
+  # Hook: the state or a setting changed.
+  - id: household_changed
+    then:
+      - lambda: |-
+          id(their_dogs) = id(hh_dogs);
+          id(their_out) = id(hh_dogs) == hh::OUT;
+          id(out_ends_at) = id(their_out) ? id(hh_back_in_at) : 0;
+          id(back_in_min) = id(hh_back_in_min);
+          // Through the setters, so their_ack_at is stamped; then keep the saved times.
+          id(dogs_set_their_req).execute(id(hh_req_to_us));
+          id(dogs_set_our_req).execute(id(hh_our_req));
+          if (id(hh_req_to_us) != 0) id(their_req_at) = id(hh_req_to_us_at);
+          if (id(hh_our_req) != 0) id(our_req_at) = id(hh_our_req_at);
+          ESP_LOGD("household", "dogs=%d back_in_at=%d possibly_until=%d req_to_us=%d our_req=%d",
+                   id(hh_dogs), id(hh_back_in_at), id(hh_possibly_until), id(hh_req_to_us), id(hh_our_req));
+      - script.execute: dogs_changed
+      - script.execute: settings_save
+
+  # --- taps ---------------------------------------------------------------------
+  - id: hh_let_out
+    then:
+      - lambda: |-
+          ${hh_load} ${hh_cfg} ${hh_now}
+          if (!hh::let_out(s, now, cfg)) return;
+          ${hh_store}
+          ESP_LOGI("household", "let out (back in at %d)", s.back_in_at);
+          id(household_changed).execute();
+  - id: hh_back_in
+    then:
+      - lambda: |-
+          ${hh_load}
+          if (!hh::back_in(s)) return;
+          ${hh_store}
+          ESP_LOGI("household", "back in");
+          id(household_changed).execute();
+  # Ask next door to bring their dogs in: needs HA up with fresh states, and a valid time.
+  - id: hh_ask
+    then:
+      - lambda: |-
+          ${hh_load} ${hh_now}
+          if (now <= 0) { ESP_LOGW("household", "ask: ignored, no valid time"); return; }
+          if (!hh::ask(s, now, id(status_code), id(api_up) && id(ha_fresh))) {
+            ESP_LOGW("household", "ask: ignored (status %d, request %d, api %d, fresh %d)",
+                     id(status_code), s.req_to_us, id(api_up), id(ha_fresh));
+            return;
+          }
+          ${hh_store}
+          ESP_LOGI("household", "ask: request sent");
+          id(household_changed).execute();
+  - id: hh_on_it
+    then:
+      - lambda: |-
+          ${hh_load}
+          if (!hh::on_it(s)) return;
+          ${hh_store}
+          ESP_LOGI("household", "on it: our request acknowledged");
+          id(household_changed).execute();
+
+  # --- HA actions ---------------------------------------------------------------
+  - id: hh_ack_request
+    then:
+      - lambda: |-
+          ${hh_load}
+          if (!hh::ack_request(s)) { ESP_LOGW("household", "ack_request: ignored (request %d)", s.req_to_us); return; }
+          ${hh_store}
+          ESP_LOGI("household", "ack_request: request to us acknowledged");
+          id(household_changed).execute();
+  - id: hh_ask_bring_in
+    then:
+      - lambda: |-
+          ${hh_load} ${hh_now}
+          if (now <= 0) { ESP_LOGW("household", "ask_bring_in: ignored, no valid time"); return; }
+          if (!hh::ask_bring_in(s, now)) {
+            ESP_LOGW("household", "ask_bring_in: ignored (dogs %d, our request %d)", s.dogs, s.our_req);
+            return;
+          }
+          ${hh_store}
+          ESP_LOGI("household", "ask_bring_in: asked");
+          id(household_changed).execute();
+
+  # --- settings (minutes) -----------------------------------------------------
+  - id: hh_set_setting
+    parameters:
+      name: string        # back_in | possibly | request | our_request
+      value: int
+    then:
+      - lambda: |-
+          int *p = nullptr;
+          int lo = 1;
+          if (name == "back_in") p = &id(hh_back_in_min);
+          else if (name == "possibly") { p = &id(hh_possibly_min); lo = 0; }
+          else if (name == "request") p = &id(hh_request_min);
+          else if (name == "our_request") p = &id(hh_our_request_min);
+          if (p == nullptr) { ESP_LOGW("household", "unknown setting %s", name.c_str()); return; }
+          const int v = std::max(lo, std::min(60, value));
+          if (*p == v) return;
+          *p = v;
+          ESP_LOGI("household", "setting %s = %d min", name.c_str(), v);
+          id(household_changed).execute();
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          static bool first = true;       // after boot: copy the saved state to the data layer
+          ${hh_load} ${hh_cfg} ${hh_now}
+          const bool changed = hh::tick(s, now, cfg, id(status_code), id(ha_fresh));
+          if (!changed && !first) return;
+          first = false;
+          if (changed) {
+            ${hh_store}
+            ESP_LOGI("household", "tick: dogs=%d req_to_us=%d our_req=%d", s.dogs, s.req_to_us, s.our_req);
+          }
+          id(household_changed).execute();

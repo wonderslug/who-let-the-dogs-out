@@ -2,14 +2,14 @@
 # PREVIEW MOCK - stands in for Home Assistant on the desktop preview
 # =============================================================================
 # Keys (click the window first):
-#   1 inside   2 possibly_out   3 out   0 unknown
-#   B toggle their_out (starts a 2-minute out_ends_at when turning on)
-#   F make the next tap fail (HA "does not answer"): checks the 5 s timeout + footer error
+#   1 inside   2 possibly_out   3 out   0 unknown   (our dogs, from "HA")
+#   B the Your-dogs tile: hh_let_out / hh_back_in (countdown from Settings › Dogs)
 #   W / L / H simulate Wi-Fi / secure link (tunnel) / HA down (offline screen after
 #     the preview's 3 s offline_delay; press again to recover)
-#   R cycle their_req 0 -> 1 -> 2 -> 0 (their request to us; times stamped)
-#   O cycle our_req 0 -> 1 -> 2 -> 0 (our request to them; going to 1 sets their_out
-#     and starts the alert)
+#   R their request to us: hh_ask (forced online; needs status 2 or 3) -> hh_ack_request
+#     (HA's acknowledge_request) -> cleared
+#   O our request to them: hh_ask_bring_in (HA's ask_bring_in; lets the dogs out first
+#     when inside, and starts the alert) -> hh_on_it -> cleared
 #   C cycle the chime interval   M toggle chime_enabled   T play the chime once
 #   J toggle night_active (moves the night clock just inside/outside the window via
 #     the night_sim.yaml offset)   D dim the screen now (as after Dim after)
@@ -20,9 +20,8 @@
 # 32-character SSID, 14 networks in all: trimmed to 12, scrolls). Connect succeeds after
 # 1 s with the password "barkbark", or for open networks except xfinitywifi; anything else
 # fails after 2 s. Forget clears "saved".
-# Taps are answered like HA would: Ask -> their_req 1 after 300 ms; On it -> our_req 2
-# after 300 ms; Your dogs flips their_out after 300 ms (out_ends_at = now + 120, and
-# flips back when it ends; back in also clears our_req). Status 1 clears their_req.
+# Taps run the real household rules (common/household_core.yaml, included by
+# devices/preview-host.yaml); status 1 clears their_req through hh::tick.
 # Provides the data layer globals, both time ids, the connectivity layers (all up
 # unless simulated) and a stub debug_page (its Night button opens the real
 # debug night page with the time offset).
@@ -40,7 +39,6 @@ time:
   - {platform: host, id: sntp_time}
 
 globals:
-  - {id: mock_fail_next, type: bool, initial_value: "false"}
   - {id: mock_wifi_ssid, type: std::string, initial_value: '"Smith-Home"'}
   - {id: mock_scans,     type: int,  initial_value: "0"}
   - {id: mock_scan_empty, type: bool, initial_value: "false"}
@@ -196,72 +194,6 @@ script:
       - script.wait: mock_wifi_shot
       - lvgl.widget.hide: fg_dialog
 
-  # --- stand-ins for the HA events in common/ha.yaml (same ids) ---------------
-  - id: ev_request
-    mode: parallel
-    then:
-      - delay: 300ms
-      - if:
-          condition: {lambda: 'return !id(mock_fail_next);'}
-          then:
-            - script.execute: {id: dogs_set_their_req, v: 1}
-            - script.execute: dogs_changed
-          else:
-            - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "request: failing as asked (F)");'
-  - id: ev_ack
-    mode: parallel
-    then:
-      - delay: 300ms
-      - if:
-          condition: {lambda: 'return !id(mock_fail_next);'}
-          then:
-            - if:
-                condition: {lambda: 'return id(our_req) == 1;'}   # HA only acks an open "asked"
-                then:
-                  - script.execute: {id: dogs_set_our_req, v: 2}
-                  - script.execute: dogs_changed
-          else:
-            - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "ack: failing as asked (F)");'
-  - id: ev_dogs_out
-    mode: parallel
-    then:
-      - delay: 300ms
-      - if:
-          condition: {lambda: 'return !id(mock_fail_next);'}
-          then:
-            - lambda: |-
-                id(their_out) = true;
-                auto t = id(ha_time).now();
-                id(out_ends_at) = t.is_valid() ? (int) t.timestamp + 120 : 0;
-            - script.execute: dogs_changed
-            - script.execute: mock_out_timer
-          else:
-            - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "dogs_out: failing as asked (F)");'
-  - id: ev_dogs_in
-    mode: parallel
-    then:
-      - delay: 300ms
-      - if:
-          condition: {lambda: 'return !id(mock_fail_next);'}
-          then:
-            - script.stop: mock_out_timer
-            - lambda: |-
-                id(their_out) = false;
-                id(out_ends_at) = 0;
-            - script.execute: {id: dogs_set_our_req, v: 0}
-            - script.execute: dogs_changed
-          else:
-            - lambda: 'id(mock_fail_next) = false; ESP_LOGW("mock", "dogs_in: failing as asked (F)");'
-  # Settings > Dogs: HA sets input_number neighbor_out_minutes (clamped 1-60 in test).
-  - id: ev_back_in_minutes
-    mode: parallel
-    parameters:
-      minutes: int
-    then:
-      - delay: 300ms
-      - lambda: 'id(back_in_min) = std::max(1, std::min(60, minutes));'
-      - script.execute: dogs_changed
-
   # Settings are saved for the session only: back to the defaults at every start.
   - id: mock_settings_defaults
     then:
@@ -270,7 +202,10 @@ script:
           id(night_chime) = false;   id(wake_on_request) = true;
           id(night_enabled) = true;  id(night_start_idx) = 2;  id(night_end_idx) = 1;
           id(day_brightness) = 80;   id(night_brightness) = 15; id(dim_after_idx) = 1;
-          id(back_in_min) = 15;      id(sim_time_offset_min) = 0;
+          id(hh_back_in_min) = ${default_back_in_min};     id(hh_possibly_min) = ${default_possibly_min};
+          id(hh_request_min) = ${default_request_min};     id(hh_our_request_min) = ${default_our_request_min};
+          id(sim_time_offset_min) = 0;
+      - script.execute: household_changed
 
   # Settings screenshots: open a tab, shoot.
   - id: mock_settings_shot
@@ -286,18 +221,7 @@ script:
           id: main_display
           filename: !lambda 'return name;'
 
-  # HA's timer: switches their_out off by itself when it finishes.
-  - id: mock_out_timer
-    mode: restart
-    then:
-      - delay: 120s
-      - lambda: |-
-          id(their_out) = false;
-          id(out_ends_at) = 0;
-      - script.execute: {id: dogs_set_our_req, v: 0}
-      - script.execute: dogs_changed
-
-  # Set the data layer as if HA had sent it, then refresh the UI.
+  # Set the household state and status_code directly, then refresh the UI.
   - id: mock_state
     parameters:
       status: int
@@ -308,15 +232,16 @@ script:
     then:
       - lambda: |-
           id(status_code) = status;
-          id(their_out) = out;
           auto t = id(ha_time).now();
-          id(out_ends_at) = (out && secs > 0 && t.is_valid()) ? (int) t.timestamp + secs : 0;
-      # step through 1 so both request times get stamped, like HA would
-      - script.execute: {id: dogs_set_their_req, v: !lambda 'return treq > 0 ? 1 : 0;'}
-      - script.execute: {id: dogs_set_their_req, v: !lambda 'return treq;'}
-      - script.execute: {id: dogs_set_our_req, v: !lambda 'return oreq > 0 ? 1 : 0;'}
-      - script.execute: {id: dogs_set_our_req, v: !lambda 'return oreq;'}
-      - script.execute: dogs_changed
+          const int now = t.is_valid() ? (int) t.timestamp : 0;
+          id(hh_dogs) = out ? hh::OUT : hh::INSIDE;
+          id(hh_back_in_at) = (out && now > 0) ? now + (secs > 0 ? secs : id(hh_back_in_min) * 60) : 0;
+          id(hh_possibly_until) = 0;
+          id(hh_req_to_us) = treq;
+          id(hh_req_to_us_at) = treq ? now : 0;
+          id(hh_our_req) = oreq;
+          id(hh_our_req_at) = oreq ? now : 0;
+      - script.execute: household_changed
 
   - id: mock_shot
     parameters:
@@ -421,21 +346,11 @@ script:
       - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
 
 binary_sensor:
-  - {platform: sdl, id: key_1, key: SDLK_1, internal: true, on_press: [{lambda: 'id(status_code) = 1;'}, {script.execute: {id: dogs_set_their_req, v: 0}}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_1, key: SDLK_1, internal: true, on_press: [{lambda: 'id(status_code) = 1;'}, {script.execute: dogs_changed}]}
   - {platform: sdl, id: key_2, key: SDLK_2, internal: true, on_press: [{lambda: 'id(status_code) = 2;'}, {script.execute: dogs_changed}]}
   - {platform: sdl, id: key_3, key: SDLK_3, internal: true, on_press: [{lambda: 'id(status_code) = 3;'}, {script.execute: dogs_changed}]}
   - {platform: sdl, id: key_0, key: SDLK_0, internal: true, on_press: [{lambda: 'id(status_code) = 0;'}, {script.execute: dogs_changed}]}
-  - platform: sdl
-    id: key_b
-    key: SDLK_b
-    internal: true
-    on_press:
-      - lambda: |-
-          id(their_out) = !id(their_out);
-          auto t = id(ha_time).now();
-          id(out_ends_at) = (id(their_out) && t.is_valid()) ? (int) t.timestamp + 120 : 0;
-      - script.execute: dogs_changed
-  - {platform: sdl, id: key_f, key: SDLK_f, internal: true, on_press: [{lambda: 'id(mock_fail_next) = true; ESP_LOGI("mock", "next tap will fail");'}]}
+  - {platform: sdl, id: key_b, key: SDLK_b, internal: true, on_press: [{script.execute: main_tap_mine}]}
   - {platform: sdl, id: key_w, key: SDLK_w, internal: true, on_press: [{script.execute: {id: sim_toggle, name: wifi}}]}
   - {platform: sdl, id: key_l, key: SDLK_l, internal: true, on_press: [{script.execute: {id: sim_toggle, name: tunnel}}]}
   - {platform: sdl, id: key_h, key: SDLK_h, internal: true, on_press: [{script.execute: {id: sim_toggle, name: ha}}]}
@@ -449,22 +364,39 @@ binary_sensor:
     key: SDLK_r
     internal: true
     on_press:
-      - script.execute: {id: dogs_set_their_req, v: !lambda 'return (id(their_req) + 1) % 3;'}
-      - script.execute: dogs_changed
+      - lambda: |-
+          if (id(hh_req_to_us) == 0) {
+            // hh_ask, forced online (as if HA were up with fresh states)
+            ${hh_load} ${hh_now}
+            if (now > 0 && hh::ask(s, now, id(status_code), true)) {
+              ${hh_store}
+              id(household_changed).execute();
+            } else {
+              ESP_LOGW("mock", "R: ask needs status 2 or 3 (press 2 or 3 first)");
+            }
+          } else if (id(hh_req_to_us) == 1) {
+            id(hh_ack_request).execute();
+          } else {
+            id(hh_req_to_us) = 0;
+            id(hh_req_to_us_at) = 0;
+            id(household_changed).execute();
+          }
   - platform: sdl
     id: key_o
     key: SDLK_o
     internal: true
     on_press:
-      - if:
-          condition: {lambda: 'return id(our_req) == 0 && !id(their_out);'}
-          then:
-            - lambda: |-
-                id(their_out) = true;
-                auto t = id(ha_time).now();
-                id(out_ends_at) = t.is_valid() ? (int) t.timestamp + 120 : 0;
-      - script.execute: {id: dogs_set_our_req, v: !lambda 'return (id(our_req) + 1) % 3;'}
-      - script.execute: dogs_changed
+      - lambda: |-
+          if (id(hh_our_req) == 0) {
+            if (id(hh_dogs) == hh::INSIDE) id(hh_let_out).execute();   // asking needs them out
+            id(hh_ask_bring_in).execute();
+          } else if (id(hh_our_req) == 1) {
+            id(hh_on_it).execute();
+          } else {
+            id(hh_our_req) = 0;
+            id(hh_our_req_at) = 0;
+            id(household_changed).execute();
+          }
   - {platform: sdl, id: key_p, key: SDLK_p, internal: true, on_press: [{script.execute: preview_shots}]}
   - platform: sdl
     id: key_s

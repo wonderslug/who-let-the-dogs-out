@@ -26,18 +26,19 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
 
 ## Desktop preview
 
-    make preview    # SDL window on the Mac (brew install sdl2); keys 1/2/3/0 status, B their_out,
-                    # R cycle their_req, O cycle our_req (O to 1 starts the alert), F fail next tap,
+    make preview    # SDL window on the Mac (brew install sdl2); keys 1/2/3/0 status, B your dogs
+                    # out/in, R their request (ask, ack, clear), O our request (ask_bring_in, which
+                    # starts the alert, then on it, clear),
                     # W/L/H simulate Wi-Fi/secure link/HA down (3 s delay), C chime interval,
                     # M chime on/off, T test chime, J night on/off (time offset), D dim now,
                     # S network saved on/off (off: setup screen), N scans find nothing;
                     # Wi-Fi is mocked: password "barkbark" connects, others fail after 2 s;
                     # the backlight shows as a dark layer (opacity 100 - level %);
-                    # the tiles are clickable (mock answers after 300 ms)
+                    # the tiles are clickable and run the real household rules
     make shots      # writes docs/screens/*.png (compare with docs/mockups/ via scripts/compare.py)
 
 Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant needed
-(`common/preview_mock.yaml` sets the data-layer globals instead).
+(`common/preview_mock.yaml` sets HA's status and drives `common/household_core.yaml` instead).
 
 ## Layout
 

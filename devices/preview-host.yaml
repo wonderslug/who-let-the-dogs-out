@@ -1,5 +1,6 @@
 # Desktop preview: the real UI in an SDL window on the Mac, no device or HA.
-#   make preview     (keys 1/2/3/0 = status, B = their_out, R = their_req, O = our_req, F = next tap fails,
+#   make preview     (keys 1/2/3/0 = status, B = your dogs out/in, R = their request (ask, ack, clear),
+#                      O = our request (ask_bring_in, on it, clear),
 #                      C/M/T = chime interval / chime on-off / test chime, J = night on/off, D = dim now,
 #                      W/L/H = simulate Wi-Fi / secure link / HA down, S = network saved on/off,
 #                      N = scans find nothing, P = screenshots; click the tiles)
@@ -11,6 +12,11 @@ substitutions:
   offline_delay: "3"        # seconds; the device uses 30
   states_wait: "1"
   ap_ssid: "WLTDO-Setup"  # as on live devices (the setup screen shows it)
+  # Household timing defaults in minutes, as on test devices (common/household_core.yaml)
+  default_back_in_min: "10"
+  default_possibly_min: "5"
+  default_request_min: "2"
+  default_our_request_min: "2"
 
 esphome:
   name: wltdo-preview
@@ -28,6 +34,7 @@ packages:
   theme: !include ../common/theme.yaml
   ui_core: !include ../common/ui/lvgl.yaml
   settings: !include ../common/settings_state.yaml
+  household_core: !include ../common/household_core.yaml   # the real household rules
   night_mode: !include ../common/night_mode.yaml
   display_power: !include ../common/display_power.yaml
   alert: !include ../common/alert.yaml
@@ -43,7 +50,7 @@ packages:
 script:
   - id: preview_idle
     then:
-      - logger.log: "preview: keys 1/2/3/0 status, B their_out, R their_req, O our_req, F fail next tap, W/L/H wifi/tunnel/HA down, S network saved, N empty scans, C interval, M chime on/off, T chime, J night on/off, D dim now, P shots"
+      - logger.log: "preview: keys 1/2/3/0 status, B your dogs, R their request, O our request, W/L/H wifi/tunnel/HA down, S network saved, N empty scans, C interval, M chime on/off, T chime, J night on/off, D dim now, P shots"
   - id: preview_auto
     then:
       - delay: 2s
