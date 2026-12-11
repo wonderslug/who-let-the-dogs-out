@@ -3,7 +3,7 @@
 # captive portal, Forget, fallback hotspot, live build has no credentials).
 #   scripts/test-step9.sh [PORT=/dev/cu.wchusbserial...]
 # The test device must be built with wifi_preset: "none" (the default in
-# devices/wltdo-test-guition.yaml), i.e. no network in the YAML, exactly like live.
+# devices/wltdo-test-bench-guition.yaml), i.e. no network in the YAML, exactly like live.
 # The device moves between "no network" and your network, so its log is read over USB
 # (esphome logs --device $PORT, in the background): keep the USB cable plugged in.
 # You tap and look; the script times things from the log ("wifi_setup" lines, the wifi
@@ -11,7 +11,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-wltdo-test-guition}
+DEVICE=${DEVICE:-wltdo-test-bench-guition}
 PORT=${PORT:-$(ls /dev/cu.wchusbserial* /dev/cu.usbserial* /dev/cu.usbmodem* 2>/dev/null | head -1)}
 AP=WLTDO-Setup-Test
 LOG=$(mktemp -t dogs-step9-log)
@@ -162,14 +162,14 @@ expect_log "$M" 'offline_reason wifi -> none|offline_reason [a-z]+ -> none' 240 
 check_screen "Main screen back with the dog status, hotspot gone from the phone's list?"
 
 say "9. Live build: no SSID or password compiled in, hotspot WLTDO-Setup"
-( cd "$ROOT" && make build DEVICE=wltdo-live-guition >/tmp/dogs-step9-live.log 2>&1 ) \
+( cd "$ROOT" && make build DEVICE=wltdo-live-1807pasadena-guition >/tmp/dogs-step9-live.log 2>&1 ) \
   && pass "live build compiles" || fail "live build failed (/tmp/dogs-step9-live.log)"
 "$ROOT/.venv/bin/python" - "$ROOT" <<'EOF' && pass "no credentials in the live build; hotspot WLTDO-Setup" || fail "live build check (see above)"
 import pathlib, re, sys, yaml
 root = pathlib.Path(sys.argv[1])
 sec = yaml.safe_load(open(root / "secrets.yaml"))
-src = (root / "devices/.esphome/build/wltdo-live/src/main.cpp").read_text()
-binf = (root / "devices/.esphome/build/wltdo-live/build/firmware.factory.bin").read_bytes()
+src = (root / "devices/.esphome/build/wltdo-live-1807pasadena/src/main.cpp").read_text()
+binf = (root / "devices/.esphome/build/wltdo-live-1807pasadena/build/firmware.factory.bin").read_bytes()
 bad = 0
 for k in ("wifi_ssid", "wifi_password"):
     v = str(sec[k])

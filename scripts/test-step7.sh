@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# Step 7 walkthrough: the Settings screen (tabs, live effects, the Dogs time in HA, persistence,
+# Step 7 walkthrough: the Settings screen (tabs, live effects, the Dogs times (held by the screen, visible in HA), persistence,
 # auto-return). Settings opens from the sliders button at the top right of the main screen.
 #   scripts/test-step7.sh
-# You tap and look; this script drives the test helpers, asks HA (scripts/ha), and reads the
-# device log (esphome logs, in the background). Needs the Guition test device (dogs_test_*).
+# You tap and look; this script drives the screen's ask_bring_in action, asks HA (scripts/ha), and
+# reads the device log (esphome logs, in the background). Needs the bench device (wltdo-test-bench;
+# entity names in scripts/lib/bench.sh).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-wltdo-test-guition}
-HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test.local for a WG=0 bench build
+DEVICE=${DEVICE:-wltdo-test-bench-guition}
+HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test-bench.local for a WG=0 bench build
 LOG=$(mktemp -t dogs-step7-log)
-SW=input_boolean.dogs_test_neighbor_out
-OUR=input_select.dogs_test_our_request
-TIMER=timer.dogs_test_neighbor_out
-OUT_MIN=input_number.dogs_test_neighbor_out_minutes
+. "$ROOT/scripts/lib/bench.sh"
 FAILS=0
 
 state() { "$HA" get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])'; }
@@ -59,20 +57,19 @@ expect_log() { # mark regex seconds label
 }
 
 cleanup() {
-  "$HA" select "$OUR" none >/dev/null 2>&1
-  "$HA" event esphome.dogs_test_dogs_in '{"source":"test"}' >/dev/null 2>&1
-  [ -n "${OLD_OUT_MIN:-}" ] && "$HA" set "$OUT_MIN" "$OLD_OUT_MIN" >/dev/null 2>&1
+  [ -n "${OLD_OUT_MIN:-}" ] && "$HA" set "$BACK_IN_MIN" "$OLD_OUT_MIN" >/dev/null 2>&1
   [ -n "$LOGPID" ] && kill "$LOGPID" 2>/dev/null
-  echo; echo "reset: our_request none, your dogs in, out minutes ${OLD_OUT_MIN:-?}; device log: $LOG"
+  echo; echo "reset: back in ${OLD_OUT_MIN:-?} min; device log: $LOG"
+  [ "$(state "$DOGS")" = inside ] || echo "The dogs are still $(state "$DOGS"): tap Back in on the screen."
   echo "Put the settings back if you like: Request chime on, Repeat 1 min, Volume 70%, Night mode on"
   echo "10:00 PM - 6:00 AM, Chime at night off, Brightness 80%, Night 15%, Dim after 1 min, Wake on."
   echo "Make sure 'Simulate HA down' (debug page > Network) is off."
 }
 
-"$HA" get "$SW" >/dev/null || { echo "cannot reach HA (check .env)"; exit 1; }
-OLD_OUT_MIN=$(state "$OUT_MIN")
+"$HA" get "$DOGS" >/dev/null || { echo "cannot reach HA or the bench entities (check .env, BENCH in scripts/lib/bench.sh)"; exit 1; }
+OLD_OUT_MIN=$(state "$BACK_IN_MIN" | cut -d. -f1)
 trap cleanup EXIT
-"$HA" select "$OUR" none >/dev/null
+ensure_inside
 start_log
 [ -s "$LOG" ] || echo "   (device log is empty so far: $LOG; check 'make logs DEVICE=$DEVICE')"
 
@@ -89,10 +86,9 @@ check_screen "Does the device look like the previews?"
 
 say "2. Alerts: Repeat every, Request chime, Test the chime"
 pause "Settings > Alerts: set Repeat every to 30 s, make sure Request chime is on, then Back"
-pause "Tap the Your-dogs tile ONCE ('Letting out')"
-wait_state "$SW" on
+ensure_out
 M=$(mark); T0=$(date +%s)
-"$HA" select "$OUR" asked >/dev/null
+ask_bring_in
 echo "   waiting 65 s"
 sleep $(( T0 + 65 - $(date +%s) ))
 expect_chimes "$M" 3 "30 s interval over 65 s"
@@ -103,7 +99,7 @@ echo "   watching 35 s"; sleep 35
 expect_chimes "$M" 0 "chime off"
 pause "Tap Back: check the main screen"
 check_screen "Blue 'Bring yours in?' card, but no pill (clock shown)?"
-"$HA" select "$OUR" none >/dev/null
+pause "Tap the Your-dogs tile ONCE ('Back in') to clear the request"
 M=$(mark)  # before the pause: the tap happens before Enter
 pause "Settings > Alerts: tap Play on 'Test the chime'"
 sleep 1
@@ -116,21 +112,29 @@ pause "Settings > Screen: drag Brightness slowly from 80% down to 0% and back up
 check_screen "The backlight followed the slider while dragging, and stayed visible (not dark) at 0%?"
 if since 0 | grep -qE "Brightness: 5%"; then pass "backlight floor 5% reached"; else fail "no 'Brightness: 5%' in the log"; fi
 
-say "4. Dogs: the auto back in time lives in HA"
-"$HA" set "$OUT_MIN" 15 >/dev/null; sleep 2
+say "4. Dogs: the auto back in time is held by the screen and shown in HA"
+"$HA" set "$BACK_IN_MIN" 15 >/dev/null; sleep 2
 pause "Settings > Dogs: it shows 15 min. Tap + once (20 min)"
-wait_state "$OUT_MIN" 20.0 10
-"$HA" set "$OUT_MIN" 7 >/dev/null; sleep 2
+wait_state "$BACK_IN_MIN" 20.0 10
+"$HA" set "$BACK_IN_MIN" 7 >/dev/null; sleep 2
 check_screen "The Dogs tab now shows '7 min'?"
 pause "Tap + once (7 is not an option: it must go to 10 min)"
-wait_state "$OUT_MIN" 10.0 10
+wait_state "$BACK_IN_MIN" 10.0 10
 
-say "5. Dogs: the timer uses the new length"
-"$HA" event esphome.dogs_test_dogs_in '{"source":"test"}' >/dev/null; sleep 2
+say "5. Dogs: the countdown uses the new length"
 pause "Back to the main screen; tap the Your-dogs tile ONCE ('Letting out')"
-wait_state "$TIMER" active 10
-d=$(attr "$TIMER" duration); [ "$d" = "0:10:00" ] && pass "timer duration $d" || fail "timer duration '$d', wanted 0:10:00"
-"$HA" event esphome.dogs_test_dogs_in '{"source":"test"}' >/dev/null
+wait_state "$DOGS" out 10
+# back_in_at is the end of the countdown: about 10 min from now.
+left=$(python3 - "$(state "$BACK_IN_AT")" <<'PY'
+import datetime, sys
+t = datetime.datetime.fromisoformat(sys.argv[1])
+print(round((t - datetime.datetime.now(datetime.timezone.utc)).total_seconds() / 60, 1))
+PY
+)
+python3 -c "import sys; sys.exit(0 if 9 <= float('$left') <= 10.1 else 1)" 2>/dev/null \
+  && pass "back_in_at is $left min ahead" || fail "back_in_at is '$left' min ahead, wanted ~10"
+pause "Tap the Your-dogs tile ONCE ('Back in')"
+wait_state "$DOGS" inside 10
 
 say "6. Wi-Fi tab"
 pause "Settings > Wi-Fi"
@@ -157,9 +161,9 @@ echo "   waiting up to 130 s"
 expect_log "$M" "settings: 2 min without touches" 130 "returned after 2 minutes idle"
 check_screen "Main screen showing?"
 pause "Open Settings again and leave it open"
-[ "$(state "$SW")" = on ] || { "$HA" event esphome.dogs_test_dogs_out '{"source":"test"}' >/dev/null; sleep 2; }
+ensure_out
 M=$(mark)
-"$HA" select "$OUR" asked >/dev/null
+ask_bring_in
 expect_log "$M" "alert: back to the main page" 10 "alert start returned to the main page"
 check_screen "Main screen with the blue 'Bring yours in?' card, right away?"
 

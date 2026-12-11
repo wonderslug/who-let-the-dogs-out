@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Small Home Assistant CLI for development. Reads HA_URL and HA_TOKEN from .env.
 #   scripts/ha get <entity_id>
-#   scripts/ha set <entity_id> <value>      input_select | input_boolean | input_number
+#   scripts/ha set <entity_id> <value>      input_select | input_boolean | input_number | number
+#   scripts/ha call <domain.service> [json] e.g. esphome.wltdo_test_bench_acknowledge_request
+#                                           or script.dogs_test_ask_neighbor '{"neighbor":"bench"}'
 #   scripts/ha select <input_select> <option>
 #   scripts/ha on|off|toggle <input_boolean>
 #   scripts/ha timer_start <timer> [seconds]
-#   scripts/ha event <event_type> [json]    e.g. esphome.dogs_test_dogs_out '{"minutes":"15"}'
+#   scripts/ha event <event_type> [json]    e.g. esphome.dogs_test_request '{"state":"sent"}'
 #   scripts/ha traces <automation.entity_id> [N]   last N traces (default 3) with trigger event data
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,11 +34,12 @@ case "$cmd" in
     case "$domain" in
       input_select)  api POST /api/services/input_select/select_option "{\"entity_id\":\"$entity\",\"option\":\"$value\"}" ;;
       input_number)  api POST /api/services/input_number/set_value "{\"entity_id\":\"$entity\",\"value\":$value}" ;;
+      number)        api POST /api/services/number/set_value "{\"entity_id\":\"$entity\",\"value\":$value}" ;;
       input_boolean)
         case "$value" in on|true|1) svc=turn_on ;; off|false|0) svc=turn_off ;;
           *) echo "input_boolean value must be on/off" >&2; exit 2 ;; esac
         api POST "/api/services/input_boolean/$svc" "{\"entity_id\":\"$entity\"}" ;;
-      *) echo "set supports input_select, input_boolean, input_number (got $domain)" >&2; exit 2 ;;
+      *) echo "set supports input_select, input_boolean, input_number, number (got $domain)" >&2; exit 2 ;;
     esac ;;
   select)
     [ $# -eq 2 ] || { echo "usage: ha select <input_select> <option>" >&2; exit 2; }
@@ -55,9 +58,13 @@ case "$cmd" in
   event)
     [ $# -ge 1 ] || { echo "usage: ha event <event_type> [json]" >&2; exit 2; }
     api POST "/api/events/$1" "${2:-{\}}" ;;
+  call)
+    [ $# -ge 1 ] || { echo "usage: ha call <domain.service> [json]" >&2; exit 2; }
+    case "$1" in *.*) ;; *) echo "service must be domain.service (got $1)" >&2; exit 2 ;; esac
+    api POST "/api/services/${1%%.*}/${1#*.}" "${2:-{\}}" ;;
   traces)
     [ $# -ge 1 ] || { echo "usage: ha traces <automation.entity_id> [N]" >&2; exit 2; }
     PY=python3
     "$PY" "$ROOT/scripts/ha_traces.py" "$@" ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

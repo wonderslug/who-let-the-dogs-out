@@ -2,22 +2,19 @@
 # Step 8 walkthrough: night mode and dimming (idle dim, first touch only wakes, what wakes the
 # screen by day / at night, night transitions, sliders, reboot at night, live build is clean).
 #   scripts/test-step8.sh
-# You tap and look; this script drives the test helpers, asks HA (scripts/ha, automation traces)
+# You tap and look; this script drives the HA override and the screen's ask_bring_in action, asks HA (scripts/ha)
 # and reads the device log (esphome logs, in the background): "dim (", "wake_screen: <reason>",
 # "night_active -> N", "backlight ... -> N%". The debug night page: long-press the header clock,
 # then "Night". Its time offset (test builds only) moves the clock used for night mode:
 # -60 / +60 / Reset, and Night / Day (jump 30 min into the window / to noon).
-# Needs the Guition test device (dogs_test_*, wltdo-test.local).
+# Needs the bench device (wltdo-test-bench; entity names in scripts/lib/bench.sh).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-wltdo-test-guition}
-HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test.local for a WG=0 bench build
+DEVICE=${DEVICE:-wltdo-test-bench-guition}
+HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test-bench.local for a WG=0 bench build
 LOG=$(mktemp -t dogs-step8-log)
-SW=input_boolean.dogs_test_neighbor_out
-OUR=input_select.dogs_test_our_request
-OVR=input_select.dogs_test_override
-AUTO=automation.dogs_test_neighbor_events
+. "$ROOT/scripts/lib/bench.sh"
 FAILS=0
 
 state() { "$HA" get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])'; }
@@ -32,8 +29,6 @@ wait_state() { # entity wanted [seconds]
   while [ $i -lt $t ]; do s=$(state "$1"); [ "$s" = "$2" ] && { pass "$1 = $2"; return 0; }; sleep 1; i=$((i + 1)); done
   fail "$1 is '$s', wanted '$2'"; return 1
 }
-traces_after() { "$HA" traces "$AUTO" 5 | awk -v m="$1" '$1 > m' | wc -l | tr -d ' '; }
-now_iso() { python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).isoformat())'; }
 
 # --- device log ---------------------------------------------------------------
 LOGPID=
@@ -61,20 +56,18 @@ wait_dim() { # label  (Dim after 30 s: allow 40 s)
 }
 
 cleanup() {
-  "$HA" select "$OUR" none >/dev/null 2>&1
   "$HA" select "$OVR" none >/dev/null 2>&1
-  "$HA" event esphome.dogs_test_dogs_in '{"source":"test"}' >/dev/null 2>&1
   [ -n "$LOGPID" ] && kill "$LOGPID" 2>/dev/null
-  echo; echo "reset: our_request none, override none, your dogs in; device log: $LOG"
+  echo; echo "reset: override none; device log: $LOG"
+  [ "$(state "$DOGS")" = inside ] || echo "The dogs are still $(state "$DOGS"): tap Back in on the screen."
   echo "On the device: debug night page > Reset (time offset 0), and Settings back to Night 10:00 PM -"
   echo "6:00 AM, Chime at night off, Brightness 80%, Night 15%, Dim after 1 min, Wake on request on."
 }
 
-"$HA" get "$SW" >/dev/null || { echo "cannot reach HA (check .env)"; exit 1; }
+"$HA" get "$DOGS" >/dev/null || { echo "cannot reach HA or the bench entities (check .env, BENCH in scripts/lib/bench.sh)"; exit 1; }
 trap cleanup EXIT
-"$HA" select "$OUR" none >/dev/null
 "$HA" select "$OVR" none >/dev/null
-"$HA" off "$SW" >/dev/null
+ensure_inside
 start_log
 [ -s "$LOG" ] || echo "   (device log is empty so far: $LOG; check 'make logs DEVICE=$DEVICE')"
 
@@ -88,20 +81,19 @@ pause "Done?"
 say "1. Day: dims after 30 s; the first tap only wakes"
 wait_dim "day, 30 s"
 check_screen "Faded (400 ms) to a dim screen (idle level 20%)?"
-M=$(mark); T=$(now_iso)
+M=$(mark)
 pause "Tap the Your-dogs tile ONCE (right tile), then wait"
 expect_log "$M" 'wake_screen: touch' 10 "tap woke the screen"
 sleep 3
 if since "$M" | grep -qE '\]: tap: '; then fail "wake tap reached a button: $(since "$M" | grep -E '\]: tap: ' | head -1)"; else pass "no tap reached the tiles (log)"; fi
-n=$(traces_after "$T"); [ "$n" = 0 ] && pass "no new HA trace" || fail "$n new HA trace(s) after the wake tap"
-[ "$(state "$SW")" = off ] && pass "$SW still off" || fail "$SW changed"
-check_screen "Faded back to full brightness (80%), and the tile did not show 'Sending…'?"
-M=$(mark); T=$(now_iso)
+[ "$(state "$DOGS")" = inside ] && pass "$DOGS still inside" || fail "$DOGS changed"
+check_screen "Faded back to full brightness (80%), and the tile still says 'Letting out'?"
+M=$(mark)
 pause "Tap the Your-dogs tile again"
-expect_log "$M" 'tap: your dogs -> dogs_out' 10 "second tap works"
-wait_state "$SW" on
-sleep 2; n=$(traces_after "$T"); [ "$n" = 1 ] && pass "1 new HA trace" || fail "$n new HA trace(s), wanted 1"
-"$HA" event esphome.dogs_test_dogs_in '{"source":"test"}' >/dev/null; wait_state "$SW" off
+expect_log "$M" 'tap: your dogs -> letting out' 10 "second tap works"
+wait_state "$DOGS" out 5
+pause "Tap the Your-dogs tile ONCE ('Back in')"
+wait_state "$DOGS" inside 5
 
 say "2. Dim after Never"
 pause "Settings > Screen: Dim after Never (tap + until it stops), then Back"
@@ -129,26 +121,24 @@ expect_no_log "$M" 'wake_screen' 8 "no wake at night for a status change"
 check_screen "Still dim (the card changed to 'out' underneath)?"
 
 say "5. Night, dimmed: a request alert wakes (to night brightness), chime muted"
-"$HA" on "$SW" >/dev/null; wait_state "$SW" on
+ensure_out
 wait_dim "night"
 M=$(mark)
-"$HA" select "$OUR" asked >/dev/null
+ask_bring_in
 expect_log "$M" 'wake_screen: request alert' 10 "request alert woke the screen"
 expect_log "$M" '-> 15% \(night\)' 5 "woke to night_brightness"
 if since "$M" | grep -qE -- '-> (80|100)%'; then fail "went to day brightness at night"; else pass "never at day brightness"; fi
 sleep 3
 if since "$M" | grep -qE '\]: chime$'; then fail "chimed at night with Chime at night off"; else pass "no chime (night, chime muted)"; fi
 check_screen "Blue 'Bring yours in?' card at night brightness, no 'Chiming' pill, no flashing?"
-"$HA" select "$OUR" none >/dev/null
-pause "Settings > Screen: Wake on request OFF, then Back to the main screen"
+pause "Tap once to wake, then the Your-dogs tile twice (Back in, Letting out) to clear the request, then Settings > Screen: Wake on request OFF, then Back to the main screen"
 wait_dim "night, wake on request off"
 M=$(mark)
-"$HA" select "$OUR" asked >/dev/null
+ask_bring_in
 expect_log "$M" 'alert.*start' 10 "alert started"
 expect_no_log "$M" 'wake_screen' 5 "no wake with Wake on request off"
 check_screen "Still dim?"
-"$HA" select "$OUR" none >/dev/null
-pause "Tap once to wake, Settings > Screen: Wake on request ON, then Back"
+pause "Tap once to wake, tap the Your-dogs tile ONCE (Back in) to clear the request, Settings > Screen: Wake on request ON, then Back"
 
 say "6. Day, dimmed: a status change wakes"
 pause "Debug night page: tap Day, then Back to the main screen"
@@ -187,9 +177,9 @@ check_screen "Stayed dim through the boot and is at night brightness now?"
 pause "Debug night page: tap Reset (offset 0), then Back"
 
 say "10. The live build has no time offset / simulation code"
-( cd "$ROOT" && make build DEVICE=wltdo-live-guition >/tmp/dogs-step8-live.log 2>&1 ) \
+( cd "$ROOT" && make build DEVICE=wltdo-live-1807pasadena-guition >/tmp/dogs-step8-live.log 2>&1 ) \
   && pass "live build compiles" || fail "live build failed (/tmp/dogs-step8-live.log)"
-SRC="$ROOT/devices/.esphome/build/wltdo-live/src/main.cpp"
+SRC="$ROOT/devices/.esphome/build/wltdo-live-1807pasadena/src/main.cpp"
 hits=$(grep -cE 'sim_time_offset|sim_night|night_sim|sim_wifi_down|sim_tunnel_down|sim_api_down|dbgnt_sim' "$SRC")
 [ "$hits" = 0 ] && pass "no simulation code in $SRC" || fail "$hits simulation line(s) in $SRC"
 

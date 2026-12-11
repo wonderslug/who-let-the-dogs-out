@@ -19,7 +19,7 @@ PORT=${PORT:-$(ls /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.usbmodem* 2>/
 STEPS=${STEPS:-"1 2 3 4 5 6 7"}
 LOG=$(mktemp -t dogs-step10-log)
 SUMMARY=$(mktemp -t dogs-step10-summary)
-SW=input_boolean.dogs_test_neighbor_out
+. "$ROOT/scripts/lib/bench.sh"
 FAILS=0
 
 state() { "$HA" get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])'; }
@@ -78,7 +78,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"$HA" get "$SW" >/dev/null || { echo "cannot reach HA (check .env)"; exit 1; }
+"$HA" get "$DOGS" >/dev/null || { echo "cannot reach HA or the bench entities (check .env, BENCH in scripts/lib/bench.sh)"; exit 1; }
 
 say "0. Preflight"
 if "$ROOT/.venv/bin/python" "$ROOT/scripts/wg_handshake.py" test; then
@@ -128,13 +128,16 @@ if want 2; then
   expect_log "$M" "secure link up|Home Assistant .*connected|Got state" 60 "device log streams"
   check_screen "Main screen normal (no offline card), Settings > Wi-Fi shows the hotspot and 'Link to next door: Connected'?"
   M=$(mark)
-  old=$(state "$SW")
+  old=$(state "$DOGS")
   pause "Tap the Your-dogs tile ONCE"
-  [ "$old" = on ] && wait_state "$SW" off || wait_state "$SW" on
-  echo "   HA -> device: flipping input_select.dogs_test_neighbor_request to 'sent' and back"
-  "$HA" set input_select.dogs_test_neighbor_request sent >/dev/null
-  expect_log "$M" "neighbor_request.*sent" 15 "status update reached the device"
-  "$HA" set input_select.dogs_test_neighbor_request none >/dev/null
+  [ "$old" = inside ] && wait_state "$DOGS" out || wait_state "$DOGS" inside
+  echo "   HA -> device: calling the ask_bring_in action (needs the dogs out) and watching the screen"
+  if [ "$(state "$DOGS")" != inside ]; then
+    ask_bring_in
+    expect_log "$M" "ask_bring_in: asked" 15 "HA action reached the device"
+  else
+    echo "   (dogs are inside: ask_bring_in would be ignored; skipped)"
+  fi
   pause "Tap the Your-dogs tile again to put it back (Enter when done)"
   say "2b. make ota / make logs through the tunnel"
   if (cd "$ROOT" && make ota DEVICE="$DEVICE" PORT= 2>&1 | tail -3 | grep -q "Successfully"); then

@@ -8,12 +8,10 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HA="$ROOT/scripts/ha"
-DEVICE=${DEVICE:-wltdo-test-guition}
-HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test.local for a WG=0 bench build
+DEVICE=${DEVICE:-wltdo-test-bench-guition}
+HOST=${HOST:-10.8.10.3}   # through the tunnel; HOST=wltdo-test-bench.local for a WG=0 bench build
 LOG=$(mktemp -t dogs-step6-log)
-SW=input_boolean.dogs_test_neighbor_out
-OUR=input_select.dogs_test_our_request
-OUT_MIN=input_number.dogs_test_neighbor_out_minutes
+. "$ROOT/scripts/lib/bench.sh"
 FAILS=0
 
 state() { "$HA" get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])'; }
@@ -69,21 +67,20 @@ expect_delay() { # mark reason
 }
 
 reset() {
-  "$HA" select "$OUR" none >/dev/null 2>&1
-  "$HA" event esphome.dogs_test_dogs_in '{"source":"test"}' >/dev/null 2>&1
+  ensure_inside
 }
 cleanup() {
-  reset
-  [ -n "${OLD_OUT_MIN:-}" ] && "$HA" set "$OUT_MIN" "$OLD_OUT_MIN" >/dev/null 2>&1
+  [ -n "${OLD_OUT_MIN:-}" ] && "$HA" set "$BACK_IN_MIN" "$OLD_OUT_MIN" >/dev/null 2>&1
   [ -n "$LOGPID" ] && kill "$LOGPID" 2>/dev/null
-  echo; echo "reset: our_request none, your dogs in, out minutes ${OLD_OUT_MIN:-?}; device log: $LOG"
+  echo; echo "reset: back in ${OLD_OUT_MIN:-?} min; device log: $LOG"
+  [ "$(state "$DOGS")" = inside ] || echo "The dogs are still $(state "$DOGS"): tap Back in on the screen."
   echo "Make sure every 'Simulate ... down' row on the Network page is off."
 }
 
-"$HA" get "$SW" >/dev/null || { echo "cannot reach HA (check .env)"; exit 1; }
-OLD_OUT_MIN=$(state "$OUT_MIN")
+"$HA" get "$DOGS" >/dev/null || { echo "cannot reach HA or the bench entities (check .env, BENCH in scripts/lib/bench.sh)"; exit 1; }
+OLD_OUT_MIN=$(state "$BACK_IN_MIN" | cut -d. -f1)
 trap cleanup EXIT
-"$HA" set "$OUT_MIN" 10 >/dev/null
+"$HA" set "$BACK_IN_MIN" 10 >/dev/null
 reset
 start_log
 [ -s "$LOG" ] || echo "   (device log is empty so far: $LOG; check 'make logs DEVICE=$DEVICE')"
@@ -112,7 +109,7 @@ pause "Network page: 'Simulate Wi-Fi down' off, then back to the main screen"
 expect_log "$M" "offline_reason wifi -> none" 10 "recovered at once"
 
 say "3. Real HA outage"
-echo "   HA: Settings > Devices & services > ESPHome > the wltdo-test device > ⋮ > Disable."
+echo "   HA: Settings > Devices & services > ESPHome > the wltdo-test-bench device > ⋮ > Disable."
 M=$(mark)
 pause "Disabled?"
 expect_log "$M" "offline_reason none -> ha" 50 "offline (ha) after the delay"
@@ -122,7 +119,7 @@ M=$(mark)
 pause "Re-enabled?"
 expect_log "$M" "offline_reason ha -> none" 90 "recovered by itself"
 sleep 4
-echo "   HA: neighbor_status=$(state sensor.dogs_test_neighbor_status) neighbor_request=$(state input_select.dogs_test_neighbor_request) our_request=$(state "$OUR") neighbor_out=$(state "$SW")"
+echo "   HA: neighbor_status=$(state sensor.dogs_test_neighbor_status) request_to_us=$(state "$REQ_TO_US") our_request=$(state "$OUR_REQ") dogs=$(state "$DOGS")"
 check_screen "Card, tiles and timer match those HA states (a short 'Checking…' is fine, a stale status is not)?"
 
 say "4. Real Wi-Fi outage"
@@ -142,11 +139,10 @@ expect_log "$M" '\[sim' 5 "simulation toggled"
 expect_no_log "$M" "offline_reason none ->" "no offline screen for a short blip"
 
 say "6. Request alert during an outage"
-pause "Tap the Your-dogs tile ONCE ('Letting out')"
-wait_state "$SW" on
-"$HA" select "$OUR" none >/dev/null; sleep 1
+[ "$(state "$OUR_REQ")" = none ] || ensure_inside
+ensure_out
 M=$(mark)
-"$HA" select "$OUR" asked >/dev/null
+ask_bring_in
 expect_log "$M" "alert.*start" 10 "alert started"
 M=$(mark)
 pause "Network page: 'Simulate HA down' on, then back to the main screen"
@@ -155,37 +151,40 @@ expect_log "$M" "offline_reason none -> ha" 45 "offline screen after the delay"
 M=$(mark)
 pause "Network page: 'Simulate HA down' off, then back to the main screen"
 expect_log "$M" "offline_reason ha -> none" 10 "recovered"
-if [ "$(state "$OUR")" = asked ]; then
-  expect_log "$M" "alert.*start" 10 "alert resumed (request still open in HA)"
+if [ "$(state "$OUR_REQ")" = asked ]; then
+  expect_log "$M" "alert.*start" 10 "alert resumed (request still open on the screen)"
 else
-  echo "   our_request is no longer asked in HA (timer); the alert must not resume"
+  echo "   our request is no longer asked (the screen dropped it after its time); the alert must not resume"
   expect_no_log "$M" "alert.*start" "alert did not resume"
 fi
 check_screen "Blue 'Bring yours in?' card back if the request is still open, normal card otherwise?"
 
-say "7. Offline with your dogs out"
-[ "$(state "$SW")" = on ] || { pause "Tap the Your-dogs tile ONCE ('Letting out')"; wait_state "$SW" on; }
-"$HA" select "$OUR" none >/dev/null
+say "7. Offline with your dogs out: the dogs tile still works, Ask does not"
+ensure_out
 M=$(mark)
 pause "Network page: 'Simulate HA down' on, then back to the main screen; wait for the offline screen"
 expect_log "$M" "offline_reason none -> ha" 45 "offline"
-check_screen "Your-dogs tile shows 'Auto back in --:--' and both tiles are dimmed?"
+check_screen "Your-dogs tile shows the countdown (still ticking) and is not dimmed; the Ask tile is dimmed?"
 M=$(mark)
-pause "Tap both tiles"
+pause "Tap the Ask tile"
 sleep 2
-expect_log "$M" "tap: ignored \\(offline screen\\)" 5 "taps ignored"
-[ "$(state "$SW")" = on ] && pass "$SW unchanged" || fail "$SW changed"
+expect_log "$M" "tap: ignored \\(offline screen\\)" 5 "Ask ignored"
+M=$(mark)
+pause "Tap the Your-dogs tile ONCE ('Back in')"
+expect_log "$M" "tap: your dogs -> back in" 5 "dogs tap handled offline"
+check_screen "Your-dogs tile now says 'Letting out'?"
 pause "Network page: 'Simulate HA down' off, then back to the main screen"
+wait_state "$DOGS" inside 30
 
 say "8. Live build has no simulation"
-if (cd "$ROOT" && make build DEVICE=wltdo-live-guition >/dev/null 2>&1); then
+if (cd "$ROOT" && make build DEVICE=wltdo-live-1807pasadena-guition >/dev/null 2>&1); then
   pass "live build compiles"
-  n=$("$ROOT/.venv/bin/esphome" config "$ROOT/devices/wltdo-live-guition.yaml" 2>/dev/null | grep -c 'sim_\(wifi\|tunnel\|api\)_down')
-  m=$(grep -c 'sim_\(wifi\|tunnel\|api\)_down' "$ROOT/devices/.esphome/build/wltdo-live/src/main.cpp")
+  n=$("$ROOT/.venv/bin/esphome" config "$ROOT/devices/wltdo-live-1807pasadena-guition.yaml" 2>/dev/null | grep -c 'sim_\(wifi\|tunnel\|api\)_down')
+  m=$(grep -c 'sim_\(wifi\|tunnel\|api\)_down' "$ROOT/devices/.esphome/build/wltdo-live-1807pasadena/src/main.cpp")
   [ "$n" = 0 ] && [ "$m" = 0 ] && pass "no sim_* globals in the live config or generated code" \
     || fail "live build has sim_* (config $n, main.cpp $m)"
 else
-  fail "live build failed (make build DEVICE=wltdo-live-guition)"
+  fail "live build failed (make build DEVICE=wltdo-live-1807pasadena-guition)"
 fi
 
 echo; [ $FAILS -eq 0 ] && echo "ALL CHECKS PASSED" || echo "$FAILS check(s) FAILED"
