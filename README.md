@@ -1,7 +1,9 @@
 # Who Let The Dogs Out (WLTDO)
 
-ESPHome touchscreen that shows the neighbor whether our dogs are outside.
-One codebase, several boards, two environments (`live`, `test`).
+ESPHome touchscreen that shows a neighbor whether our dogs are outside.
+One codebase, several boards, two environments (`live`, `test`), any number of neighbors: each
+neighbor's screen owns its own household's state (their dogs, requests, timings) and Home
+Assistant finds every screen on its own.
 
 ## ESPHome version
 
@@ -16,12 +18,13 @@ It is installed into a local `.venv`; the ESPHome Builder is not used.
 
 ## Build, flash, logs
 
-    make build DEVICE=wltdo-test-guition
-    make flash DEVICE=wltdo-test-guition [PORT=/dev/cu.wchusbserial2110]   # USB, first time
-    make ota   DEVICE=wltdo-test-guition [ADDR=192.168.x.y]   # network: through the tunnel by default
-    make logs  DEVICE=wltdo-test-guition [ADDR=...]
-    make build DEVICE=wltdo-test-guition WG=0   # no WireGuard (bench work on the LAN);
-                                                # use WG=0 for flash/ota/logs too, with ADDR=wltdo-test.local
+    make build DEVICE=wltdo-test-bench-guition
+    make flash DEVICE=wltdo-test-bench-guition [PORT=/dev/cu.wchusbserial2110]   # USB, first time
+    make ota   DEVICE=wltdo-test-bench-guition [ADDR=192.168.x.y]   # network: through the tunnel by default
+    make logs  DEVICE=wltdo-test-bench-guition [ADDR=...]
+    make build DEVICE=wltdo-test-bench-guition WG=0   # no WireGuard (bench work on the LAN); use WG=0
+                                                      # for flash/ota/logs too, with ADDR=wltdo-test-bench.local
+    make test       # unit tests of the household rules (common/household.h), plain c++
     make clean
 
 ## Desktop preview
@@ -59,10 +62,24 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
                probe), theme,
                ui/ (one file per page; debug_tunnel = the Tunnel debug page, only with WireGuard;
                debug_stub = the debug page of host builds)
-    devices/   entry points: wltdo-<env>-<board>.yaml (sets env + board)
+    devices/   entry points: wltdo-<env>-<neighbor>-<board>.yaml (sets env, neighbor, board)
+    tests/     host unit tests (make test)
+    docs/ha/   copies of the Home Assistant YAML this project needs (pasted into HA by hand)
 
-- `env` substitution drives names: devices `wltdo-${env}`, HA entities `dogs_${env}_*`,
-  events `esphome.dogs_${env}_<event>`.
+The household files in `common/`: `household.h` (the rules, pure C++), `household_core` (the
+screen-owned state, saved across reboots, used by devices and the preview), `household` (devices
+only: shows that state to HA as entities, two API actions and the request event).
+
+- Names. Each device file sets `env`, `neighbor` (a slug, `[a-z0-9]` only) and `neighbor_name`
+  (display name). The device is `wltdo-${env}-${neighbor}`, shown in HA as
+  "WLTDO ${env} ${neighbor}".
+  - HA-owned entities are `dogs_${env}_*`, and the screen's events are
+    `esphome.dogs_${env}_<event>`.
+  - Screen-owned entities belong to that device: `wltdo_${env}_${neighbor}_*`, with HA's area
+    prefix if the device has an area (the bench screen's are `sensor.whole_house_wltdo_test_bench_*`).
+  - The screen's API actions are `esphome.wltdo_${env}_${neighbor}_<action>`.
+- Neighbors so far: live `1807pasadena` ("Megan & Josh"); test `bench` ("Bench Test", the
+  Guition on the bench) and `desk` ("Desk Test", `make host-run`).
 - Board capabilities are substitutions (e.g. `has_speaker`).
 - Wi-Fi: no SSID in the YAML. With no network saved the screen shows the setup page: choose a
   network on the screen, or join the `WLTDO-Setup` hotspot (test: `WLTDO-Setup-Test`)
@@ -75,10 +92,13 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
 ## Home Assistant helper
 
     scripts/ha get sensor.dogs_test_neighbor_status
-    scripts/ha set input_select.dogs_test_neighbor_request sent
-    scripts/ha event esphome.dogs_test_dogs_out
+    scripts/ha get sensor.whole_house_wltdo_test_bench_dogs
+    scripts/ha set number.whole_house_wltdo_test_bench_back_in_minutes 10
+    scripts/ha call esphome.wltdo_test_bench_ask_bring_in
+    scripts/ha call script.dogs_test_ask_neighbor '{"neighbor":"bench"}'
     make ha ARGS="get sensor.dogs_test_neighbor_status"
-    scripts/ha traces automation.dogs_test_neighbor_events 3   # last traces + event data
+    scripts/ha traces automation.dogs_test_screen_request_phones 3   # last traces + event data
+    make test                   # household rules unit tests
     scripts/test-step3.sh       # guided tap test of the two main-screen buttons
     scripts/test-step4.sh       # guided test of the request states (Ask, On it, expiry)
     scripts/test-step5.sh       # guided test of the request alert (reads the device log for chimes)
@@ -89,16 +109,50 @@ Preview shows real LVGL output at the device's RGB565 depth; no Home Assistant n
     scripts/test-step10.sh      # guided test of the secure link (hotspot, probe, outages, sntp boot, live build)
     .venv/bin/python scripts/wg_handshake.py [test|live] [host] [port]   # does pfSense answer this peer?
 
+The guided tests name the bench screen's entities in one place, `scripts/lib/bench.sh`
+(override with `BENCH=sensor.<area>_wltdo_test_bench` if its area differs).
+
+## Home Assistant side
+
+Each screen is an ESPHome device in HA. HA reads its household state and four timing settings,
+can set those settings, and can call exactly two API actions: `acknowledge_request` and
+`ask_bring_in`. The screen decides; it ignores an action that doesn't fit its state. Our own
+dogs' status (`sensor.dogs_${env}_neighbor_status`) is the only HA entity the screen reads.
+
+What HA has for this, per env (`p` = `dogs_live_` / `dogs_test_`):
+
+| Item | What it does |
+|---|---|
+| `sensor.p_screens`, `sensor.p_neighbor_requests`, `sensor.p_neighbors_out` | Screen discovery and the two aggregates. A YAML package, pasted into HA; the copy is [docs/ha/dogs_test_screens.yaml](docs/ha/dogs_test_screens.yaml) (live: the same with test → live). HA's template helper UI can't hold it, because the list attributes need YAML. |
+| `script.p_ask_neighbor` (field `neighbor`) | Calls `ask_bring_in` on one screen |
+| `script.p_ack_requests` | On it: calls `acknowledge_request` on every screen whose request is sent |
+| `script.dogs_notify_phones` | The one list of phones, for both env |
+| automation "Dogs p Screen Request Phones" | Phone notification on `esphome.p_request`, naming every neighbor that asked; On it / Back in buttons |
+| Dogs page (`/lovelace/dogs-test`) | `dogs_hh_*` button-card templates; one row per screen through auto-entities |
+
+Screens are found by device model `wltdo` and the device name "WLTDO <env> <neighbor>", not by
+entity id. A newly adopted screen shows up on the next state change of a listed screen, or after
+reloading template entities. The rules and the migration status are in
+[docs/state-diagrams.md](docs/state-diagrams.md).
+
+Adding a neighbor: a device file with a new `neighbor` slug and name, a WireGuard peer (next free
+tunnel address, own keys, pfSense peer), flash, then add the device in HA. Nothing else in HA.
+
 ## Secure link (WireGuard)
 
 Devices with `has_wireguard: "true"` (all `wltdo-test-*` and `wltdo-live-*`) keep a
 WireGuard tunnel to the pfSense router (`common/wireguard.yaml`); Home Assistant reaches the
 screen through it, so the screen works from the neighbor's network.
 
-| | test | live |
+Each screen is its own peer.
+
+| | test (`bench`) | live (`1807pasadena`) |
 |---|---|---|
 | tunnel address | 10.8.10.3 | 10.8.10.2 |
 | keys (secrets.yaml) | `wg_private_key_test`, `wg_psk_test` | `wg_private_key_live`, `wg_psk_live` |
+
+A new screen takes the next free tunnel address, its own key pair and PSK, and its own pfSense
+peer. The desk test neighbor (`make host-run`) has no tunnel.
 
 - Shared secrets: `wg_endpoint` (public DNS name), `wg_port`, `wg_peer_public_key` (pfSense's tunnel
   key), `ha_ip`, `admin_ip` (the Mac that runs `make ota` / `make logs`; give it a fixed IP). The
@@ -114,7 +168,7 @@ screen through it, so the screen works from the neighbor's network.
   timings; "Probe network" in test builds).
 
 Pointing Home Assistant at the tunnel (once per device): Settings › Devices & services › ESPHome ›
-the device's entry (e.g. "Who Let The Dogs Out (Test)") › ⋮ › Reconfigure › Host `10.8.10.3` (live
+the device's entry (e.g. "WLTDO test bench") › ⋮ › Reconfigure › Host `10.8.10.3` (live
 `10.8.10.2`), port 6053 › Submit. HA keeps the encryption key and entities. If the entry is
 offline while the device is on the home LAN, HA's discovery can set the host back to its LAN
 address; check it after bench work.
@@ -132,5 +186,5 @@ While it is up, anyone in range can join it and, through the captive portal:
 
 | Board | Status |
 |---|---|
-| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons, request states, request alert (visual chime) and "No connection" screen, Settings screen (sliders button), night mode and idle dimming (first touch only wakes), Wi-Fi setup (setup screen, scan list, on-screen keyboard, hotspot + captive portal, Forget) + secure link (WireGuard to pfSense, "Secure link" offline case, firewall probe in test builds) + debug page with Night (time offset in test builds), Network and Tunnel pages (long-press the clock) |
-| Waveshare ESP32-S3-Touch-LCD-4B | compile-only stub (`make build DEVICE=wltdo-test-waveshare`): placeholder pins, chime_play TODO (ES8311 speaker) |
+| Guition ESP32-S3-4848S040 | main screen with working Ask / On it / Your-dogs buttons (Your dogs and On it work offline), request states, request alert (visual chime) and "No connection" screen, Settings screen (sliders button), night mode and idle dimming (first touch only wakes), Wi-Fi setup (setup screen, scan list, on-screen keyboard, hotspot + captive portal, Forget) + secure link (WireGuard to pfSense, "Secure link" offline case, firewall probe in test builds) + debug page with Night (time offset in test builds), Network and Tunnel pages (long-press the clock) |
+| Waveshare ESP32-S3-Touch-LCD-4B | compile-only stub (`make build DEVICE=wltdo-test-bench-waveshare`): placeholder pins, chime_play TODO (ES8311 speaker) |

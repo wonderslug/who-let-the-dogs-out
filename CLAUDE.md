@@ -12,7 +12,11 @@ ESPHome project; see README.md. Conventions:
   (or `backlight_preview` for sliders). `night_active` comes from `common/night_mode.yaml`.
 - `api_up` / `offline_reason` come from `common/connectivity_core.yaml`. Test-only code (failure
   simulation) goes in files that only `wltdo-test-*` devices include, never in live builds.
-- Every HA entity is `dogs_${env}_*`; events are `esphome.dogs_${env}_*` via `homeassistant.event`
-  (no "allow device to perform HA actions"). Attach UI behaviour to HA sensors with `!extend`.
+- HA-owned entities are `dogs_${env}_*`; events are `esphome.dogs_${env}_*` via
+  `homeassistant.event` (no "allow device to perform HA actions"). Screen-owned entities belong to
+  the device "WLTDO ${env} ${neighbor}" (`common/household.yaml`); their ids are
+  `wltdo_${env}_${neighbor}_*` but may carry an HA area prefix, so HA finds screens by device
+  model `wltdo` and device name, never by entity id. API actions are
+  `esphome.wltdo_${env}_${neighbor}_*`. Attach UI behaviour to HA sensors with `!extend`.
 - Never commit `secrets.yaml` or `.env`. Do not create anything in Home Assistant.
 - One page per file in `common/ui/`.

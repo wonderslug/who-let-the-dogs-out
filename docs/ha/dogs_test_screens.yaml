@@ -1,0 +1,90 @@
+# Home Assistant package: screen discovery and the two aggregates (test env).
+# A copy of what is pasted into HA's packages folder (File editor / Studio Code Server), then
+# loaded with Developer tools › YAML › Template entities. This repo does not write it to HA.
+# HA's template helper UI can't hold it: the helper has no attributes, and the Dogs page and
+# scripts need the list attributes (screens, requests, neighbors).
+#
+# Live: the same file with every "test" -> "live" (file name, names, unique_ids, entity ids,
+# and the env variable in the first template).
+#
+# Screens are found by device, not by entity id: HA puts the device's area in entity ids
+# (the bench screen in area "Whole House" is sensor.whole_house_wltdo_test_bench_*). A screen
+# is an ESPHome device with model "wltdo" (project wonderslug.wltdo) named
+# "WLTDO <env> <neighbor>"; its sensors are matched by their name suffix.
+#
+# Known limit: integration_entities()/device_entities() register no listeners, so a newly
+# adopted screen appears only on the next state change of a screen already listed, or after a
+# template reload.
+template:
+  - sensor:
+      - name: Dogs Test Screens
+        unique_id: dogs_test_screens
+        icon: mdi:tablet-dashboard
+        state: "ok"
+        attributes:
+          screens: >-
+            {%- set env = 'test' -%}
+            {%- set ns = namespace(devs=[], screens=[]) -%}
+            {%- for e in integration_entities('esphome') -%}
+              {%- set d = device_id(e) -%}
+              {%- if d and d not in ns.devs and device_attr(d, 'model') == 'wltdo' -%}
+                {%- set ns.devs = ns.devs + [d] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- for d in ns.devs -%}
+              {%- set words = (device_attr(d, 'name') or '').lower().split(' ') -%}
+              {%- if words | count == 3 and words[1] == env -%}
+                {%- set ents = device_entities(d) | select('match', 'sensor\\.') | list -%}
+                {%- set f = namespace(dogs='', req='', req_at='', ours='', name='') -%}
+                {%- for x in ents -%}
+                  {%- if x is match('.*_dogs$') -%}{%- set f.dogs = x -%}
+                  {%- elif x is match('.*_request_to_us$') -%}{%- set f.req = x -%}
+                  {%- elif x is match('.*_request_to_us_at$') -%}{%- set f.req_at = x -%}
+                  {%- elif x is match('.*_our_request$') -%}{%- set f.ours = x -%}
+                  {%- elif x is match('.*_neighbor_name$') -%}{%- set f.name = x -%}
+                  {%- endif -%}
+                {%- endfor -%}
+                {%- set available = f.dogs != '' and has_value(f.dogs) -%}
+                {%- set ns.screens = ns.screens + [{
+                  'slug': words[2],
+                  'name': states(f.name) if f.name and has_value(f.name) else words[2] | title,
+                  'device_id': d,
+                  'available': available,
+                  'dogs': states(f.dogs) if available else 'offline',
+                  'request_to_us': states(f.req) if f.req and has_value(f.req) else 'none',
+                  'request_to_us_at': states(f.req_at) if f.req_at and has_value(f.req_at) else none,
+                  'our_request': states(f.ours) if f.ours and has_value(f.ours) else 'none'
+                }] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{- ns.screens | sort(attribute='name') | list -}}
+      - name: Dogs Test Neighbor Requests
+        unique_id: dogs_test_neighbor_requests
+        icon: mdi:hand-wave
+        state: >-
+          {{ state_attr('sensor.dogs_test_screens', 'screens') | default([], true)
+             | selectattr('available') | selectattr('request_to_us', 'in', ['sent', 'acknowledged'])
+             | list | count }}
+        attributes:
+          requests: >-
+            {%- set ns = namespace(out=[]) -%}
+            {%- for s in state_attr('sensor.dogs_test_screens', 'screens') | default([], true)
+                  if s.available and s.request_to_us in ['sent', 'acknowledged'] -%}
+              {%- set ns.out = ns.out + [{'neighbor': s.slug, 'name': s.name,
+                                          'state': s.request_to_us, 'at': s.request_to_us_at}] -%}
+            {%- endfor -%}
+            {{- ns.out -}}
+      - name: Dogs Test Neighbors Out
+        unique_id: dogs_test_neighbors_out
+        icon: mdi:dog-side
+        state: >-
+          {{ state_attr('sensor.dogs_test_screens', 'screens') | default([], true)
+             | selectattr('dogs', 'in', ['out', 'possibly_out']) | list | count }}
+        attributes:
+          neighbors: >-
+            {%- set ns = namespace(out=[]) -%}
+            {%- for s in state_attr('sensor.dogs_test_screens', 'screens') | default([], true) -%}
+              {%- set ns.out = ns.out + [{'neighbor': s.slug, 'name': s.name,
+                                          'dogs': s.dogs, 'our_request': s.our_request}] -%}
+            {%- endfor -%}
+            {{- ns.out -}}
