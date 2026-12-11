@@ -10,7 +10,7 @@ substitutions:
   project_version: "0.1.0"   # esphome project metadata (shown in HA's device info)
 
 esphome:
-  name: wltdo-${env}
+  name: wltdo-${env}-${neighbor}   # neighbor: set by each device file
   friendly_name: ${friendly_name}   # set by each device file
   project:
     name: wonderslug.wltdo

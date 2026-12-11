@@ -1,7 +1,9 @@
 # Who Let The Dogs Out (WLTDO) - live environment on the Guition ESP32-S3-4848S040.
 substitutions:
   env: live
-  friendly_name: "Who Let The Dogs Out"
+  neighbor: 1807pasadena   # slug [a-z0-9]: device wltdo-${env}-${neighbor}, entities wltdo_${env}_${neighbor}_*
+  neighbor_name: "Megan & Josh"   # display name (HA reads it from the Neighbor name sensor)
+  friendly_name: "WLTDO ${env} ${neighbor}"
   ap_ssid: "WLTDO-Setup"   # setup hotspot; the setup screen shows it
   board: guition
   # Secure link (common/wireguard.yaml). `make ... WG=0` builds without it (bench work).
@@ -26,6 +28,7 @@ packages:
   ui_core: !include ../common/ui/lvgl.yaml
   state: !include ../common/dogs_state.yaml
   household_core: !include ../common/household_core.yaml   # the screen owns its dogs and requests
+  household: !include ../common/household.yaml             # ...and shows them to HA (devices only)
   connectivity: !include ../common/connectivity.yaml
   wireguard: !include ../common/${ 'wireguard' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # after connectivity
   settings: !include ../common/settings_state.yaml

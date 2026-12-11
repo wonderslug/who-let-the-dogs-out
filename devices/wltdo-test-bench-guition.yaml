@@ -1,14 +1,14 @@
-# Who Let The Dogs Out (WLTDO) - test environment on the Waveshare ESP32-S3-Touch-LCD-4B.
-# COMPILE-ONLY: the board file has placeholder pins (see boards/waveshare-s3-touch-lcd-4b.yaml).
-# Same ESPHome name as the Guition test device (wltdo-test); run only one of them.
+# Who Let The Dogs Out (WLTDO) - test environment on the Guition ESP32-S3-4848S040.
 substitutions:
   env: test
-  friendly_name: "Who Let The Dogs Out (Test)"
+  neighbor: bench   # slug [a-z0-9]: device wltdo-${env}-${neighbor}, entities wltdo_${env}_${neighbor}_*
+  neighbor_name: "Bench Test"   # display name (HA reads it from the Neighbor name sensor)
+  friendly_name: "WLTDO ${env} ${neighbor}"
   ap_ssid: "WLTDO-Setup-Test"   # setup hotspot; the setup screen shows it
   # "none": no network in the YAML, as on live builds (first boot shows the setup screen).
   # "secrets": also join wifi_ssid from secrets.yaml (bench work).
   wifi_preset: "none"
-  board: waveshare
+  board: guition
   # Secure link (common/wireguard.yaml). `make ... WG=0` builds without it (bench work).
   has_wireguard: "true"
   wg_address: 10.8.10.3
@@ -27,7 +27,7 @@ substitutions:
   default_our_request_min: "2"
 
 packages:
-  board: !include ../boards/waveshare-s3-touch-lcd-4b.yaml
+  board: !include ../boards/guition-4848s040.yaml
   base: !include ../common/base.yaml
   wifi_setup: !include ../common/wifi_setup.yaml
   wifi_preset: !include ../common/wifi_preset_${wifi_preset}.yaml   # test builds only
@@ -36,6 +36,7 @@ packages:
   ui_core: !include ../common/ui/lvgl.yaml
   state: !include ../common/dogs_state.yaml
   household_core: !include ../common/household_core.yaml   # the screen owns its dogs and requests
+  household: !include ../common/household.yaml             # ...and shows them to HA (devices only)
   connectivity: !include ../common/connectivity.yaml
   connectivity_sim: !include ../common/connectivity_sim.yaml   # test builds only
   wireguard: !include ../common/${ 'wireguard' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # after connectivity
@@ -55,3 +56,9 @@ packages:
   night_sim: !include ../common/night_sim.yaml                 # test builds only
   ui_debug_network: !include ../common/ui/debug_network.yaml
   ui_debug_tunnel: !include ../common/${ 'ui/debug_tunnel' if has_wireguard == 'true' else 'wireguard_off' }.yaml   # last: LVGL boots on the first page
+
+# This unit is mounted the other way up: turn the UI 180 degrees. LVGL rotates the
+# picture in software and rotates touch points to match (the board's touch transform
+# stays as is). The ST7701S can't do a 180 in hardware at this panel height.
+lvgl:
+  rotation: 180

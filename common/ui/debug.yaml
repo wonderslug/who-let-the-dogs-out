@@ -1,8 +1,8 @@
 # =============================================================================
-# PAGE - debug (raw HA values and mapped globals)
+# PAGE - debug (raw values and mapped globals)
 # =============================================================================
-# Uses only main_display (via lvgl), theme ids and the globals from
-# common/dogs_state.yaml. Rows refresh from dogs_changed; the countdown,
+# Uses only main_display (via lvgl), theme ids, the globals from
+# common/dogs_state.yaml and the household state (hh_*, common/household_core.yaml). Rows refresh from dogs_changed; the countdown,
 # connectivity and clock refresh every second. "Night" opens night mode and
 # dimming (common/ui/debug_night.yaml; the time offset in test builds), "Network"
 # the connectivity page (common/ui/debug_network.yaml).
@@ -14,12 +14,12 @@ lvgl:
       bg_color: ${c_bg}
       widgets:
         - label: {id: dbg_status,  x: 16, y: 14,  width: 448, long_mode: CLIP, text: "neighbor_status: -", text_font: font_500_20, text_color: "${c_text}"}
-        - label: {id: dbg_their,   x: 16, y: 42,  width: 448, long_mode: CLIP, text: "neighbor_request: -", text_font: font_500_20, text_color: "${c_text}"}
-        - label: {id: dbg_our,     x: 16, y: 70,  width: 448, long_mode: CLIP, text: "our_request: -", text_font: font_500_20, text_color: "${c_text}"}
-        - label: {id: dbg_out,     x: 16, y: 98,  width: 448, long_mode: CLIP, text: "neighbor_out: -", text_font: font_500_20, text_color: "${c_text}"}
-        - label: {id: dbg_timer,   x: 16, y: 126, width: 448, long_mode: CLIP, text: "timer: -", text_font: font_500_20, text_color: "${c_text}"}
-        - label: {id: dbg_ends,    x: 16, y: 154, width: 448, long_mode: CLIP, text: "finishes_at: -", text_font: font_500_20, text_color: "${c_text}"}
-        - label: {id: dbg_minutes, x: 16, y: 182, width: 448, long_mode: CLIP, text: "out_minutes: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_their,   x: 16, y: 42,  width: 448, long_mode: CLIP, text: "req_to_us: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_our,     x: 16, y: 70,  width: 448, long_mode: CLIP, text: "our_req: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_out,     x: 16, y: 98,  width: 448, long_mode: CLIP, text: "dogs: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_timer,   x: 16, y: 126, width: 448, long_mode: CLIP, text: "possibly_until: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_ends,    x: 16, y: 154, width: 448, long_mode: CLIP, text: "back_in_at: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_minutes, x: 16, y: 182, width: 448, long_mode: CLIP, text: "minutes: -", text_font: font_500_20, text_color: "${c_text}"}
         - label:
             text: "countdown"
             align: TOP_MID
@@ -96,28 +96,27 @@ script:
       - lvgl.label.update:
           id: dbg_their
           text: !lambda |-
-            return str_sprintf("neighbor_request: %s → %d", id(neighbor_request).state.empty() ? "-" : id(neighbor_request).state.c_str(), id(their_req));
+            return str_sprintf("req_to_us: %d at %d → %d", id(hh_req_to_us), id(hh_req_to_us_at), id(their_req));
       - lvgl.label.update:
           id: dbg_our
           text: !lambda |-
-            return str_sprintf("our_request: %s → %d", id(our_request).state.empty() ? "-" : id(our_request).state.c_str(), id(our_req));
+            return str_sprintf("our_req: %d at %d → %d", id(hh_our_req), id(hh_our_req_at), id(our_req));
       - lvgl.label.update:
           id: dbg_out
           text: !lambda |-
-            return str_sprintf("neighbor_out: %s → %s", id(neighbor_out).has_state() ? (id(neighbor_out).state ? "on" : "off") : "-", id(their_out) ? "true" : "false");
+            return str_sprintf("dogs: %d → %s", id(hh_dogs), id(their_out) ? "out" : "not out");
       - lvgl.label.update:
           id: dbg_timer
           text: !lambda |-
-            return str_sprintf("timer: %s", id(neighbor_out_timer).state.empty() ? "-" : id(neighbor_out_timer).state.c_str());
+            return str_sprintf("possibly_until: %d", id(hh_possibly_until));
       - lvgl.label.update:
           id: dbg_ends
           text: !lambda |-
-            return str_sprintf("finishes_at: %s → %d", id(neighbor_out_finishes_at).state.empty() ? "-" : id(neighbor_out_finishes_at).state.c_str(), id(out_ends_at));
+            return str_sprintf("back_in_at: %d → %d", id(hh_back_in_at), id(out_ends_at));
       - lvgl.label.update:
           id: dbg_minutes
           text: !lambda |-
-            float v = id(neighbor_out_minutes).state;
-            return str_sprintf("out_minutes: %s → %d", std::isnan(v) ? "-" : str_sprintf("%g", v).c_str(), id(back_in_min));
+            return str_sprintf("minutes: back %d, possibly %d, req %d, our %d", id(hh_back_in_min), id(hh_possibly_min), id(hh_request_min), id(hh_our_request_min));
 
 interval:
   - interval: 1s

@@ -1,0 +1,130 @@
+# =============================================================================
+# HOUSEHOLD STATE -> HOME ASSISTANT (devices only; the preview has no HA)
+# =============================================================================
+# Exposes the screen-owned state from common/household_core.yaml to HA as read-only
+# entities (wltdo_${env}_${neighbor}_*), two API actions and the request event.
+#
+#   text sensors   Neighbor name, Dogs (inside|possibly_out|out),
+#                  Request to us (none|sent|acknowledged), Our request (none|asked|acknowledged)
+#   timestamps     Back in at, Request to us at (unknown when 0)
+#   numbers        Back in / Possibly out / Request / Our request minutes (config, box);
+#                  HA sets them through hh_set_setting, screen changes publish back here
+#   actions        acknowledge_request, ask_bring_in  (esphome.wltdo_${env}_${neighbor}_<action>)
+#   event          esphome.dogs_${env}_request (ev_request_changed, common/ha.yaml) when
+#                  hh_req_to_us changes; the value at boot is only recorded
+#
+# Everything publishes from household_changed, and only when the value changed (the hook
+# runs every second while a countdown is on).
+# Needs: household_core.yaml, ha.yaml (ev_request_changed), the substitutions neighbor_name.
+# =============================================================================
+
+substitutions:
+  # Epoch seconds -> ISO 8601 UTC for a timestamp text sensor; "" (unknown in HA) for 0.
+  hh_iso: 'auto iso = [](int t) -> std::string { return t > 0 ? ESPTime::from_epoch_utc(t).strftime("%Y-%m-%dT%H:%M:%S+00:00") : std::string(); };'
+
+globals:
+  - {id: hh_published_req_to_us, type: int, initial_value: "-1"}   # last request state sent as an event; -1 before the first run
+
+api:
+  actions:
+    - action: acknowledge_request
+      then:
+        - script.execute: hh_ack_request
+    - action: ask_bring_in
+      then:
+        - script.execute: hh_ask_bring_in
+
+text_sensor:
+  - platform: template
+    id: hh_name_sensor
+    name: "Neighbor name"
+  - platform: template
+    id: hh_dogs_sensor
+    name: "Dogs"
+  - platform: template
+    id: hh_req_to_us_sensor
+    name: "Request to us"
+  - platform: template
+    id: hh_our_req_sensor
+    name: "Our request"
+  - platform: template
+    id: hh_back_in_at_sensor
+    name: "Back in at"
+    device_class: timestamp
+  - platform: template
+    id: hh_req_to_us_at_sensor
+    name: "Request to us at"
+    device_class: timestamp
+
+number:
+  - platform: template
+    id: hh_back_in_number
+    name: "Back in minutes"
+    entity_category: config
+    mode: box
+    unit_of_measurement: min
+    min_value: 1
+    max_value: 60
+    step: 1
+    set_action:
+      - script.execute: {id: hh_set_setting, name: back_in, value: !lambda 'return (int) x;'}
+  - platform: template
+    id: hh_possibly_number
+    name: "Possibly out minutes"
+    entity_category: config
+    mode: box
+    unit_of_measurement: min
+    min_value: 0
+    max_value: 60
+    step: 1
+    set_action:
+      - script.execute: {id: hh_set_setting, name: possibly, value: !lambda 'return (int) x;'}
+  - platform: template
+    id: hh_request_number
+    name: "Request minutes"
+    entity_category: config
+    mode: box
+    unit_of_measurement: min
+    min_value: 1
+    max_value: 60
+    step: 1
+    set_action:
+      - script.execute: {id: hh_set_setting, name: request, value: !lambda 'return (int) x;'}
+  - platform: template
+    id: hh_our_request_number
+    name: "Our request minutes"
+    entity_category: config
+    mode: box
+    unit_of_measurement: min
+    min_value: 1
+    max_value: 60
+    step: 1
+    set_action:
+      - script.execute: {id: hh_set_setting, name: our_request, value: !lambda 'return (int) x;'}
+
+script:
+  - id: !extend household_changed
+    then:
+      - lambda: |-
+          ${hh_iso}
+          static const char *const DOGS[] = {"inside", "possibly_out", "out"};
+          static const char *const REQ_TO_US[] = {"none", "sent", "acknowledged"};
+          static const char *const OUR_REQ[] = {"none", "asked", "acknowledged"};
+          auto pick = [](const char *const *names, int v) -> std::string { return names[(v >= 0 && v <= 2) ? v : 0]; };
+          auto text = [](text_sensor::TextSensor *s, const std::string &v) { if (!s->has_state() || s->state != v) s->publish_state(v); };
+          auto num = [](number::Number *n, int v) { if (!n->has_state() || n->state != (float) v) n->publish_state(v); };
+          text(id(hh_name_sensor), "${neighbor_name}");
+          text(id(hh_dogs_sensor), pick(DOGS, id(hh_dogs)));
+          text(id(hh_req_to_us_sensor), pick(REQ_TO_US, id(hh_req_to_us)));
+          text(id(hh_our_req_sensor), pick(OUR_REQ, id(hh_our_req)));
+          text(id(hh_back_in_at_sensor), iso(id(hh_dogs) == hh::OUT ? id(hh_back_in_at) : 0));
+          text(id(hh_req_to_us_at_sensor), iso(id(hh_req_to_us) != 0 ? id(hh_req_to_us_at) : 0));
+          num(id(hh_back_in_number), id(hh_back_in_min));
+          num(id(hh_possibly_number), id(hh_possibly_min));
+          num(id(hh_request_number), id(hh_request_min));
+          num(id(hh_our_request_number), id(hh_our_request_min));
+          // The request event: only on a real change, not for the value found at boot.
+          const int req = id(hh_req_to_us);
+          const int last = id(hh_published_req_to_us);
+          id(hh_published_req_to_us) = req;
+          if (last >= 0 && last != req) id(ev_request_changed).execute(pick(REQ_TO_US, req));

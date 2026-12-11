@@ -1,8 +1,9 @@
 # =============================================================================
-# HOME ASSISTANT - entities read by the device, events sent back
+# HOME ASSISTANT - the entity the device reads, the event it sends
 # =============================================================================
-# Everything is dogs_${env}_*. Events use homeassistant.event, so the device
-# does not need "allow device to perform Home Assistant actions".
+# Everything HA owns is dogs_${env}_*. The event uses homeassistant.event, so the
+# device does not need "allow device to perform Home Assistant actions".
+# The screen's own state goes to HA as its entities (common/household.yaml).
 # UI files attach behaviour with `id: !extend <id>`.
 # =============================================================================
 
@@ -11,68 +12,18 @@ text_sensor:
     id: neighbor_status          # inside | possibly_out | out
     entity_id: sensor.dogs_${env}_neighbor_status
     internal: true
-  - platform: homeassistant
-    id: neighbor_request         # none | sent | acknowledged
-    entity_id: input_select.dogs_${env}_neighbor_request
-    internal: true
-  - platform: homeassistant
-    id: our_request              # none | asked | acknowledged
-    entity_id: input_select.dogs_${env}_our_request
-    internal: true
-  - platform: homeassistant
-    id: neighbor_out_timer       # idle | active | paused
-    entity_id: timer.dogs_${env}_neighbor_out
-    internal: true
-  - platform: homeassistant
-    id: neighbor_out_finishes_at # countdown target (ISO timestamp)
-    entity_id: timer.dogs_${env}_neighbor_out
-    attribute: finishes_at
-    internal: true
-
-binary_sensor:
-  - platform: homeassistant
-    id: neighbor_out
-    entity_id: input_boolean.dogs_${env}_neighbor_out
-    internal: true
-
-sensor:
-  - platform: homeassistant
-    id: neighbor_out_minutes
-    entity_id: input_number.dogs_${env}_neighbor_out_minutes
-    internal: true
 
 # Events fired as esphome.dogs_${env}_<name> (the full name must be given).
 script:
-  - id: ev_request
+  # The request to us changed (common/household.yaml runs it). state: none | sent | acknowledged
+  - id: ev_request_changed
+    parameters:
+      state: string
     then:
       - homeassistant.event:
           event: esphome.dogs_${env}_request
           data:
-            source: screen
-  - id: ev_dogs_out
-    then:
-      - homeassistant.event:
-          event: esphome.dogs_${env}_dogs_out
-          data:
-            source: screen
-  - id: ev_dogs_in
-    then:
-      - homeassistant.event:
-          event: esphome.dogs_${env}_dogs_in
-          data:
-            source: screen
-  - id: ev_ack
-    then:
-      - homeassistant.event:
-          event: esphome.dogs_${env}_ack
-          data:
-            source: screen
-  - id: ev_back_in_minutes
-    parameters:
-      minutes: int
-    then:
-      - homeassistant.event:
-          event: esphome.dogs_${env}_back_in_minutes
-          data:
-            minutes: !lambda 'return to_string(minutes);'
+            neighbor: ${neighbor}
+            name: ${neighbor_name}
+            state: !lambda 'return state;'
             source: screen
