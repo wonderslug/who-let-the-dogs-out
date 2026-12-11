@@ -22,9 +22,8 @@
 # fails after 2 s. Forget clears "saved".
 # Taps run the real household rules (common/household_core.yaml, included by
 # devices/preview-host.yaml); status 1 clears their_req through hh::tick.
-# Provides the data layer globals, both time ids, the connectivity layers (all up
-# unless simulated) and a stub debug_page (its Night button opens the real
-# debug night page with the time offset).
+# Provides the data layer globals, both time ids and the connectivity layers (all up
+# unless simulated). The debug page is common/ui/debug_stub.yaml (devices/preview-host.yaml).
 # =============================================================================
 
 packages:
@@ -431,34 +430,3 @@ binary_sensor:
       - script.execute: connectivity_check
       - script.execute: wifi_route
   - {platform: sdl, id: key_n, key: SDLK_n, internal: true, on_press: [{lambda: 'id(mock_scan_empty) = !id(mock_scan_empty); ESP_LOGI("mock", "scans find nothing: %s", id(mock_scan_empty) ? "yes" : "no");'}]}
-
-lvgl:
-  pages:
-    - id: debug_page                 # stub: the real one needs HA/Wi-Fi/API
-      bg_color: ${c_bg}
-      widgets:
-        - label: {text: "debug page (device only)", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
-        - button:
-            x: 16
-            y: 432
-            width: 120
-            height: 36
-            radius: 10
-            bg_color: ${c_surface}
-            shadow_width: 0
-            on_click:
-              - lvgl.page.show: {id: debug_night_page, animation: NONE, time: 0ms}
-            widgets:
-              - label: {text: "Night", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
-        - button:
-            x: 360
-            y: 432
-            width: 104
-            height: 36
-            radius: 10
-            bg_color: ${c_surface}
-            shadow_width: 0
-            on_click:
-              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
-            widgets:
-              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}

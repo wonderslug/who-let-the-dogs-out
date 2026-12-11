@@ -57,36 +57,4 @@ packages:
   ui_wifi_password: !include ../common/ui/wifi_password.yaml
   ui_debug_night: !include ../common/ui/debug_night.yaml
   night_sim: !include ../common/night_sim.yaml                 # test builds only
-
-# The device debug page (common/ui/debug.yaml) reads the Wi-Fi radio, which the host lacks:
-# a stub as in the preview, so the long press on the header clock still opens the Night page.
-lvgl:
-  pages:
-    - id: debug_page
-      bg_color: ${c_bg}
-      widgets:
-        - label: {text: "debug page (device only)", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
-        - button:
-            x: 16
-            y: 432
-            width: 120
-            height: 36
-            radius: 10
-            bg_color: ${c_surface}
-            shadow_width: 0
-            on_click:
-              - lvgl.page.show: {id: debug_night_page, animation: NONE, time: 0ms}
-            widgets:
-              - label: {text: "Night", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
-        - button:
-            x: 360
-            y: 432
-            width: 104
-            height: 36
-            radius: 10
-            bg_color: ${c_surface}
-            shadow_width: 0
-            on_click:
-              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
-            widgets:
-              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+  ui_debug_stub: !include ../common/ui/debug_stub.yaml         # no Wi-Fi radio for the real debug page

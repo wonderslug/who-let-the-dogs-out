@@ -46,6 +46,7 @@ packages:
   ui_wifi_password: !include ../common/ui/wifi_password.yaml
   ui_debug_night: !include ../common/ui/debug_night.yaml
   mock: !include ../common/preview_mock.yaml
+  ui_debug_stub: !include ../common/ui/debug_stub.yaml
 
 script:
   - id: preview_idle
