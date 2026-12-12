@@ -821,9 +821,9 @@ written for its owner, is [screen-owner-privacy-and-security.md](screen-owner-pr
 - A request event sent while the link is down is not replayed. Ask needs the link, so only an
   acknowledgement or a clear can be missed; HA still reads the current state from the
   entities.
-- HA discovery can lag by up to a minute: the screens list re-renders every minute (`now()`
-  in the template), so a newly adopted screen, or one that dropped out during a reload or
-  reconnect, appears within a minute.
+- HA discovery of a NEW screen can lag by up to a minute (the list re-renders every minute,
+  `now()` in the template). A screen already listed stays listed through a reload or reconnect
+  (offline meanwhile) and updates as soon as its sensors return.
 - An offline screen drops out of `sensor.p_neighbor_requests`. If that takes the count to 0,
   the phone notification is removed and not re-sent when the screen comes back. On it can't
   reach an offline screen; its request expires there.

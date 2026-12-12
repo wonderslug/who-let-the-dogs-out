@@ -12,10 +12,14 @@
 # is an ESPHome device with model "wltdo" (project wonderslug.wltdo) named
 # "WLTDO <env> <neighbor>"; its sensors are matched by their name suffix.
 #
-# integration_entities()/device_entities() register no listeners, so without the now() line a
-# screen that is newly adopted, or that drops out once (entry reload, reconnect), would only
-# reappear on the next state change of a screen already listed. now() makes the list re-render
-# every minute, so a screen is back within a minute at most.
+# integration_entities() returns only LOADED entities: while a screen's ESPHome entry reloads
+# (it can on reconnect) its entities vanish from it. So the list also keeps every screen it
+# listed last time (this.attributes.screens; device_entities() reads the registry, which keeps
+# them), shows it as offline, and keeps watching its sensors: the moment they come back, the
+# list re-renders. A device that was deleted fails the model check and drops out.
+# integration_entities()/device_entities() register no listeners, so a NEWLY adopted screen
+# only appears on the next render; the now() line re-renders every minute, so that is a minute
+# at most.
 template:
   - sensor:
       - name: Dogs Test Screens
@@ -27,8 +31,9 @@ template:
             {%- set _refresh = now().minute -%}
             {%- set env = 'test' -%}
             {%- set ns = namespace(devs=[], screens=[]) -%}
-            {%- for e in integration_entities('esphome') -%}
-              {%- set d = device_id(e) -%}
+            {%- set known = (this.attributes.screens if this is defined and this.attributes is defined
+                             and this.attributes.screens is defined else []) | map(attribute='device_id') | list -%}
+            {%- for d in known + (integration_entities('esphome') | map('device_id') | list) -%}
               {%- if d and d not in ns.devs and device_attr(d, 'model') == 'wltdo' -%}
                 {%- set ns.devs = ns.devs + [d] -%}
               {%- endif -%}
