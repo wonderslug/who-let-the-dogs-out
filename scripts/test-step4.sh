@@ -74,7 +74,7 @@ wait_state "$REQ_TO_US" sent
 expect_traces "$M" 1 "ask tap"
 check_screen "Left tile 'Asked · waiting' (yellow on dark), footer 'Request sent at $(changed_at "$REQ_TO_US") · waiting for next door'?"
 
-say "2. Next door acknowledges (HA action $ACT.acknowledge_request)"
+say "2. Next door acknowledges (HA action ${ACT}_acknowledge_request)"
 ack_request
 wait_state "$REQ_TO_US" acknowledged 10
 check_screen "Left tile 'Asked · they're on it' (green), subtitle 'Next door got your request and is bringing their dogs in.', footer 'Next door replied at $(changed_at "$REQ_TO_US")'?"

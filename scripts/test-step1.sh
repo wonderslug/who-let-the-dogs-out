@@ -43,7 +43,7 @@ step "4. Letting out (tap)   -> $DOGS out, countdown starts at ${OLD_BACK_IN_MIN
 pause "Tap the Your-dogs tile ONCE ('Letting out')"; wait_
 echo "   dogs: $(state "$DOGS"), back_in_at: $(state "$BACK_IN_AT")"
 step "5. ask_bring_in action -> our request asked (1), alert on the screen"
-run call "$ACT.ask_bring_in";                      wait_
+run call "${ACT}_ask_bring_in";                      wait_
 echo "   our request: $(state "$OUR_REQ")"
 step "6. Back in (tap)       -> dogs inside, our request none (0)"
 pause "Tap the Your-dogs tile ONCE ('Back in')"; wait_
@@ -52,7 +52,7 @@ step "7. request to us       -> sent (1, tap Ask), acknowledged (2, action), non
 run select "$OVR" out; wait_
 pause "Tap the Ask tile ONCE"; wait_
 echo "   request to us: $(state "$REQ_TO_US")"
-run call "$ACT.acknowledge_request";               wait_
+run call "${ACT}_acknowledge_request";               wait_
 echo "   request to us: $(state "$REQ_TO_US")"
 run select "$OVR" inside;                          wait_
 echo "   request to us: $(state "$REQ_TO_US")"

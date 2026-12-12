@@ -29,8 +29,8 @@ EV_REQUEST=esphome.dogs_test_request    # fired by the screen: neighbor, name, s
 AUTO=automation.dogs_test_screen_request_phones   # triggered by that event; its traces count them
 
 # HA -> screen actions
-ack_request()  { "$HA" call "$ACT.acknowledge_request" >/dev/null; }   # our answer to their Ask tap
-ask_bring_in() { "$HA" call "$ACT.ask_bring_in" >/dev/null; }          # ignored while the dogs are inside
+ack_request()  { "$HA" call "${ACT}_acknowledge_request" >/dev/null; }   # our answer to their Ask tap
+ask_bring_in() { "$HA" call "${ACT}_ask_bring_in" >/dev/null; }          # ignored while the dogs are inside
 
 # Put the request to us back to none without a tap: an inside status clears it (a tick later).
 clear_request_to_us() {
