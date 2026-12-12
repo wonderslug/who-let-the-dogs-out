@@ -230,9 +230,10 @@ Built from the screens by a YAML package (copy in [ha/dogs_test_screens.yaml](ha
 | `sensor.p_neighbor_requests` | reachable screens with a request to us sent or acknowledged | `requests`: neighbor, name, state, at |
 | `sensor.p_neighbors_out` | screens whose dogs are out or possibly out | `neighbors`: every screen with its dogs and our request |
 
-A screen the list has shown stays in it (the template keeps last render's devices via `this`):
-while its ESPHome entry reloads it shows as offline, and the list updates the moment its sensors
-come back, with whatever changed on the screen while it was away. A newly adopted screen appears
+A screen the list has shown stays in it (the template keeps last render's screens, with their
+sensor ids, via `this`): while it is disconnected, even if HA deletes and re-creates its entities,
+it shows as offline, and the list updates the moment its sensors come back, with whatever changed
+on the screen while it was away. A newly adopted screen appears
 on the once-a-minute re-render (`now()` in the template).
 
 ---

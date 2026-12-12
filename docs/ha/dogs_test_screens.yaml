@@ -12,11 +12,11 @@
 # is an ESPHome device with model "wltdo" (project wonderslug.wltdo) named
 # "WLTDO <env> <neighbor>"; its sensors are matched by their name suffix.
 #
-# integration_entities() returns only LOADED entities: while a screen's ESPHome entry reloads
-# (it can on reconnect) its entities vanish from it. So the list also keeps every screen it
-# listed last time (this.attributes.screens; device_entities() reads the registry, which keeps
-# them), shows it as offline, and keeps watching its sensors: the moment they come back, the
-# list re-renders. A device that was deleted fails the model check and drops out.
+# On some reconnects HA deletes a screen's entities and re-creates them (same ids) seconds
+# later; meanwhile neither integration_entities() nor device_entities() returns them. So the
+# list keeps every screen it listed last time (this.attributes.screens) as offline, and it keeps
+# watching that screen's sensor ids (stored in 'entities'): the moment they come back, the list
+# re-renders. A device that was deleted fails the model check and drops out.
 # integration_entities()/device_entities() register no listeners, so a NEWLY adopted screen
 # only appears on the next render; the now() line re-renders every minute, so that is a minute
 # at most.
@@ -31,9 +31,10 @@ template:
             {%- set _refresh = now().minute -%}
             {%- set env = 'test' -%}
             {%- set ns = namespace(devs=[], screens=[]) -%}
-            {%- set known = (this.attributes.screens if this is defined and this.attributes is defined
-                             and this.attributes.screens is defined else []) | map(attribute='device_id') | list -%}
-            {%- for d in known + (integration_entities('esphome') | map('device_id') | list) -%}
+            {%- set prev = this.attributes.screens if this is defined and this.attributes is defined
+                             and this.attributes.screens is defined else [] -%}
+            {%- for s in prev -%}{%- for x in s.entities | default([]) -%}{%- set _w = has_value(x) -%}{%- endfor -%}{%- endfor -%}
+            {%- for d in (prev | map(attribute='device_id') | list) + (integration_entities('esphome') | map('device_id') | list) -%}
               {%- if d and d not in ns.devs and device_attr(d, 'model') == 'wltdo' -%}
                 {%- set ns.devs = ns.devs + [d] -%}
               {%- endif -%}
@@ -60,7 +61,10 @@ template:
                   'dogs': states(f.dogs) if available else 'offline',
                   'request_to_us': states(f.req) if f.req and has_value(f.req) else 'none',
                   'request_to_us_at': states(f.req_at) if f.req_at and has_value(f.req_at) else none,
-                  'our_request': states(f.ours) if f.ours and has_value(f.ours) else 'none'
+                  'our_request': states(f.ours) if f.ours and has_value(f.ours) else 'none',
+                  'entities': ([f.dogs, f.req, f.req_at, f.ours, f.name] | select | list)
+                              or (prev | selectattr('device_id', 'eq', d) | map(attribute='entities')
+                                  | first | default([], true))
                 }] -%}
               {%- endif -%}
             {%- endfor -%}
