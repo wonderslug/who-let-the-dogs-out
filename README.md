@@ -8,6 +8,8 @@ Assistant finds every screen on its own.
 
 ![Inside](docs/screens/main-inside.png) ![Outside](docs/screens/main-out.png)
 
+How to use the screen: [docs/user-guide.md](docs/user-guide.md).
+
 ## ESPHome version
 
 **ESPHome 2026.11.0**, pinned in [requirements.txt](requirements.txt) (same pin as the espcontrol project).
