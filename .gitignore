@@ -1,0 +1,23 @@
+.DS_Store
+.venv/
+.esphome/
+.platformio/
+__pycache__/
+
+# Local credentials must never be committed.
+secrets.yaml
+secrets.yml
+*.secrets.yaml
+.env
+keys/
+.test/
+.ha-backup/
+
+# Kept locally, not in git: HA copies, planning notes, the security review and the device
+# files (they name the neighbors). preview-host.yaml has no household data and `make preview` needs it.
+docs/ha/
+docs/superpowers/
+docs/security-review.md
+devices/*
+!devices/.gitignore
+!devices/preview-host.yaml

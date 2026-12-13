@@ -1,0 +1,32 @@
+# =============================================================================
+# DATA LAYER - the only place that reads the raw HA imports (common/ha.yaml)
+# =============================================================================
+# Globals and the dogs_changed hook live in dogs_globals.yaml (also used by the
+# desktop preview). This file maps HA's neighbor_status (our dogs) onto
+# status_code. The screen's own side (their dogs, the requests, back_in_min) comes
+# from common/household_core.yaml. api_up comes from common/connectivity.yaml.
+# =============================================================================
+
+packages:
+  globals: !include dogs_globals.yaml
+
+script:
+  # Stamp last_update, then notify the UI.
+  - id: dogs_touch
+    then:
+      - lambda: |-
+          auto t = id(ha_time).now();
+          if (!t.is_valid()) t = id(sntp_time).now();
+          id(last_update) = t.is_valid() ? (int) t.timestamp : 0;
+      - script.execute: dogs_changed
+
+text_sensor:
+  - id: !extend neighbor_status
+    on_value:
+      - lambda: |-
+          id(ha_fresh) = true;          // HA is (re-)sending the states
+          if (x == "inside") id(status_code) = 1;
+          else if (x == "possibly_out") id(status_code) = 2;
+          else if (x == "out") id(status_code) = 3;
+          else id(status_code) = 0;
+      - script.execute: dogs_touch

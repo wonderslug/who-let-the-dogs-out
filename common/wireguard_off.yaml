@@ -1,0 +1,3 @@
+# No tunnel: devices pick this instead of common/wireguard.yaml (and its test-only probe)
+# while has_wireguard is "false" (`make ... WG=0`, bench work on the LAN).
+{}

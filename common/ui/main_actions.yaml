@@ -1,0 +1,94 @@
+# =============================================================================
+# MAIN PAGE ACTIONS - what the two tiles do when tapped (portable, all boards)
+# =============================================================================
+# The tiles are LVGL buttons declared in main.yaml; their on_click only runs
+# main_tap_left / main_tap_mine below. Taps run the household scripts
+# (common/household_core.yaml), which change the screen-owned state at once; the
+# screen redraws from household_changed -> dogs_changed.
+#
+#   Left tile  is "On it" while our_req is 1 and their_dogs is out or possibly out
+#              (main_tap_ack), otherwise the Ask tile (main_tap_ask).
+#   Ask        tappable when status_code is 2 or 3, their_req is 0 and the API is up.
+#              Runs hh_ask; taps are then ignored for 3 s.
+#   On it      runs hh_on_it. Works offline (it is the neighbor's own answer).
+#   Your dogs  runs hh_back_in while their_dogs is out or possibly out, otherwise
+#              hh_let_out. Works offline; the countdown runs on the device. Taps are
+#              then ignored for 1 s, so a quick double tap doesn't undo itself.
+#   API down   (api_up false) Ask does nothing. Offline screen showing (offline_reason > 0):
+#              ignored. Before that (the first ${offline_delay} s of an outage) the footer
+#              says "Couldn't reach next door. Try again." for 5 s.
+#
+# Needs from the data layer: api_up, offline_reason, status_code, their_req, our_req,
+# their_dogs, their_out, and the hh_* scripts (household_core.yaml).
+# =============================================================================
+
+globals:
+  - {id: footer_error, type: bool, initial_value: "false"}   # show "Couldn't reach next door"
+
+script:
+  - id: main_tap_left
+    then:
+      - if:
+          condition:
+            lambda: 'return id(our_req) == 1 && id(their_dogs) != 0;'
+          then:
+            - script.execute: main_tap_ack
+          else:
+            - if:
+                condition:
+                  lambda: 'return !id(api_up);'
+                then:
+                  - script.execute: main_tap_unreachable
+                else:
+                  - script.execute: main_tap_ask
+
+  # An Ask tap while the API is down: ignored on the offline screen, otherwise say so.
+  - id: main_tap_unreachable
+    then:
+      - if:
+          condition:
+            lambda: 'return id(offline_reason) == 0;'
+          then:
+            - logger.log: "tap: HA not connected"
+            - script.execute: main_footer_error
+          else:
+            - logger.log: "tap: ignored (offline screen)"
+
+  - id: main_tap_ack
+    then:
+      - logger.log: "tap: on it"
+      - script.execute: hh_on_it
+
+  - id: main_tap_ask
+    mode: single                        # a second tap during the 3 s lockout is dropped
+    then:
+      - if:
+          condition:
+            lambda: 'return (id(status_code) == 2 || id(status_code) == 3) && id(their_req) == 0 && id(api_up);'
+          then:
+            - logger.log: "tap: ask"
+            - script.execute: hh_ask
+            - delay: 3s
+
+  - id: main_tap_mine
+    mode: single                        # a second tap during the 1 s lockout is dropped
+    then:
+      - if:
+          condition:
+            lambda: 'return id(their_dogs) != 0;'
+          then:
+            - logger.log: "tap: your dogs -> back in"
+            - script.execute: hh_back_in
+          else:
+            - logger.log: "tap: your dogs -> letting out"
+            - script.execute: hh_let_out
+      - delay: 1s
+
+  - id: main_footer_error
+    mode: restart
+    then:
+      - lambda: 'id(footer_error) = true;'
+      - script.execute: main_refresh
+      - delay: 5s
+      - lambda: 'id(footer_error) = false;'
+      - script.execute: main_refresh

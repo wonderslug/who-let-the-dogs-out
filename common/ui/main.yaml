@@ -1,0 +1,615 @@
+# =============================================================================
+# PAGE - main (the two tiles are LVGL buttons; their logic is common/ui/main_actions.yaml)
+# =============================================================================
+# Reads only the data layer (status_code, their_dogs, their_out, out_ends_at,
+# their_req, our_req and their *_at times) and a time
+# source (ha_time, falling back to sntp_time). main_refresh sets every style
+# and text; it runs from dogs_changed and from a 1-second interval (clock and
+# countdown). Long-pressing the header clock (or the chiming pill) opens the debug page.
+#
+# Layout: absolute positions for the four rows (header 20-56, card 70-300,
+# buttons 314-426, footer 440-460), flex inside the card and the two tiles.
+# Uses fonts/colors/icons from common/theme.yaml and only the standard ids.
+# =============================================================================
+
+globals:
+  # Card colours main_refresh last set, and a counter bumped on every restyle
+  # (common/chime_visual.yaml flashes the card and restores these).
+  - {id: card_bg,   type: uint32_t, initial_value: "0"}
+  - {id: card_edge, type: uint32_t, initial_value: "0"}
+  - {id: card_ink,  type: uint32_t, initial_value: "0"}
+  - {id: card_gen,  type: int,      initial_value: "0"}
+
+lvgl:
+  style_definitions:
+    - id: st_plain               # transparent, borderless, paddingless container
+      bg_opa: TRANSP
+      border_width: 0
+      outline_width: 0
+      shadow_width: 0
+      pad_all: 0
+      radius: 0
+  pages:
+    # LVGL shows the first page at boot: keep this file ahead of every other page in the
+    # device files' packages.
+    - id: main_page
+      bg_color: ${c_bg}
+      on_load:
+        - script.execute: main_refresh
+      widgets:
+        # ---- 1. HEADER (x 20-460, y 20-56) --------------------------------
+        - obj:
+            id: hdr
+            x: 20
+            y: 20
+            width: 440
+            height: 36
+            styles: st_plain
+            scrollable: false
+            widgets:
+              - image:
+                  src: icon_house
+                  align: LEFT_MID
+                  image_recolor: ${c_muted}
+                  image_recolor_opa: COVER
+              - label:
+                  text: "Who Let The Dogs Out"
+                  align: LEFT_MID
+                  x: 26
+                  text_font: font_700_15
+                  text_color: ${c_muted}
+              - label:
+                  id: hdr_clock
+                  text: "--:--"
+                  align: RIGHT_MID
+                  x: -46
+                  text_font: font_600_15
+                  text_color: ${c_muted}
+                  clickable: true
+                  ext_click_area: 14
+                  on_long_press:
+                    - lvgl.page.show:
+                        id: debug_page
+                        animation: NONE
+                        time: 0ms
+              # "Chiming · 1 min" pill: replaces the clock while the alert chimes
+              # (shown/hidden and filled in by common/alert.yaml).
+              - obj:
+                  id: hdr_pill
+                  hidden: true
+                  align: RIGHT_MID
+                  x: -46
+                  width: SIZE_CONTENT
+                  height: 28
+                  styles: st_plain
+                  radius: 14
+                  pad_left: 10
+                  pad_right: 10
+                  bg_opa: COVER
+                  bg_color: ${c_bring_ink}
+                  scrollable: false
+                  clickable: true
+                  ext_click_area: 6
+                  on_long_press:
+                    - lvgl.page.show:
+                        id: debug_page
+                        animation: NONE
+                        time: 0ms
+                  layout:
+                    type: flex
+                    flex_flow: ROW
+                    flex_align_main: START
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 6
+                  widgets:
+                    - image:
+                        src: icon_speaker
+                        image_recolor: ${c_on_bring}
+                        image_recolor_opa: COVER
+                    - label:
+                        id: hdr_pill_text
+                        text: "Chiming · 1 min"
+                        text_font: font_800_13
+                        text_color: ${c_on_bring}
+              - obj:
+                  id: hdr_settings
+                  align: RIGHT_MID
+                  width: 36
+                  height: 36
+                  styles: st_plain
+                  radius: 10
+                  bg_opa: COVER
+                  bg_color: ${c_surface}
+                  scrollable: false
+                  clickable: true
+                  ext_click_area: 6
+                  on_click:
+                    - script.execute: settings_open
+                  widgets:
+                    - image:
+                        src: icon_sliders
+                        align: CENTER
+                        image_recolor: ${c_muted}
+                        image_recolor_opa: COVER
+
+        # ---- 2. STATUS CARD (x 20-460, y 70-300) --------------------------
+        # Text stacks from the top; the dog icon floats in the top-right corner.
+        # card_who ("Neighbor's Dogs are") shows only for the three status states.
+        - obj:
+            id: card
+            x: 20
+            y: 70
+            width: 440
+            height: 230
+            radius: 22
+            border_width: 2
+            bg_opa: COVER
+            pad_all: 20
+            pad_top: 24
+            outline_width: 0
+            shadow_width: 0
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_main: START
+              flex_align_cross: START
+              flex_align_track: START
+              pad_row: 2
+            widgets:
+              - obj:
+                  id: card_tile
+                  floating: true
+                  align: TOP_RIGHT
+                  x: 4
+                  y: -8
+                  width: 44
+                  height: 44
+                  styles: st_plain
+                  radius: 12
+                  bg_opa: COVER
+                  scrollable: false
+                  widgets:
+                    - image:
+                        id: card_icon
+                        src: icon_dog
+                        align: CENTER
+                        image_recolor_opa: COVER
+              - label:
+                  id: card_who
+                  hidden: true
+                  text: "Neighbor’s Dogs are"
+                  text_font: font_700_20
+                  text_color: ${c_body}
+              - label:
+                  id: card_title
+                  width: 330
+                  height: 44
+                  pad_top: 3
+                  long_mode: CLIP
+                  text: "Checking…"
+                  text_font: font_800_34
+              - label:
+                  id: card_sub
+                  width: 396
+                  long_mode: WRAP
+                  pad_top: 6
+                  pad_bottom: 2          # line box 23/46 px like the mockup (LVGL: 21/44)
+                  text: "Waiting for next door."
+                  text_font: font_500_17
+                  text_color: ${c_body}
+                  text_line_space: 2
+              # Offline check row: one pill per layer (hidden while connected; flex skips it).
+              - obj:
+                  id: card_checks
+                  hidden: true
+                  width: SIZE_CONTENT
+                  height: 28
+                  styles: st_plain
+                  scrollable: false
+                  layout:
+                    type: flex
+                    flex_flow: ROW
+                    flex_align_main: START
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 8
+                  widgets:
+                    - obj:
+                        id: chk_wifi
+                        width: SIZE_CONTENT
+                        height: 28
+                        styles: st_plain
+                        radius: 14
+                        pad_left: 10
+                        pad_right: 10
+                        bg_opa: 30%
+                        bg_color: 0x000000
+                        scrollable: false
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 6
+                        widgets:
+                          - obj:
+                              id: chk_wifi_dot
+                              width: 8
+                              height: 8
+                              styles: st_plain
+                              radius: 4
+                              bg_opa: COVER
+                              bg_color: ${c_dim}
+                          - label:
+                              id: chk_wifi_lbl
+                              text: "Wi-Fi"
+                              text_font: font_700_13
+                              text_color: ${c_dim}
+                    - obj:
+                        id: chk_tunnel
+                        width: SIZE_CONTENT
+                        height: 28
+                        styles: st_plain
+                        radius: 14
+                        pad_left: 10
+                        pad_right: 10
+                        bg_opa: 30%
+                        bg_color: 0x000000
+                        scrollable: false
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 6
+                        widgets:
+                          - obj:
+                              id: chk_tunnel_dot
+                              width: 8
+                              height: 8
+                              styles: st_plain
+                              radius: 4
+                              bg_opa: COVER
+                              bg_color: ${c_dim}
+                          - label:
+                              id: chk_tunnel_lbl
+                              text: "Secure link"
+                              text_font: font_700_13
+                              text_color: ${c_dim}
+                    - obj:
+                        id: chk_ha
+                        width: SIZE_CONTENT
+                        height: 28
+                        styles: st_plain
+                        radius: 14
+                        pad_left: 10
+                        pad_right: 10
+                        bg_opa: 30%
+                        bg_color: 0x000000
+                        scrollable: false
+                        layout:
+                          type: flex
+                          flex_flow: ROW
+                          flex_align_main: START
+                          flex_align_cross: CENTER
+                          flex_align_track: CENTER
+                          pad_column: 6
+                        widgets:
+                          - obj:
+                              id: chk_ha_dot
+                              width: 8
+                              height: 8
+                              styles: st_plain
+                              radius: 4
+                              bg_opa: COVER
+                              bg_color: ${c_dim}
+                          - label:
+                              id: chk_ha_lbl
+                              text: "Next door"
+                              text_font: font_700_13
+                              text_color: ${c_dim}
+
+        # ---- 3. BUTTON ROW (y 314-426) ------------------------------------
+        - button:
+            id: ask_tile
+            on_click:
+              - script.execute: main_tap_left
+            x: 20
+            y: 314
+            width: 214
+            height: 112
+            radius: 18
+            border_width: 0
+            bg_opa: COVER
+            pad_all: 14
+            outline_width: 0
+            shadow_width: 0
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_main: SPACE_BETWEEN
+              flex_align_cross: START
+              flex_align_track: START
+            widgets:
+              - image:
+                  id: ask_icon
+                  clickable: false
+                  src: icon_bell
+                  image_recolor_opa: COVER
+              - label:
+                  id: ask_label
+                  clickable: false
+                  width: 186
+                  pad_bottom: 1
+                  long_mode: WRAP
+                  text: "No need to ask"
+                  text_font: font_700_17
+        - button:
+            id: mine_tile
+            on_click:
+              - script.execute: main_tap_mine
+            x: 246
+            y: 314
+            width: 214
+            height: 112
+            radius: 18
+            border_width: 2
+            bg_opa: COVER
+            pad_all: 14
+            outline_width: 0
+            shadow_width: 0
+            scrollable: false
+            layout:
+              type: flex
+              flex_flow: COLUMN
+              flex_align_main: SPACE_BETWEEN
+              flex_align_cross: START
+              flex_align_track: START
+            widgets:
+              - label:
+                  id: mine_label
+                  clickable: false
+                  width: 182
+                  height: 16
+                  long_mode: CLIP
+                  text: "YOUR DOGS · IN"
+                  text_font: font_700_12
+                  text_color: ${c_muted}
+                  text_letter_space: 1
+              - label:
+                  id: mine_state
+                  clickable: false
+                  width: 182
+                  height: 28
+                  long_mode: CLIP
+                  text: "Letting out"
+                  text_font: font_800_22
+              - label:
+                  id: mine_action
+                  clickable: false
+                  width: 182
+                  height: 18
+                  pad_top: 1
+                  long_mode: CLIP
+                  text: "Lets next door know"
+                  text_font: font_700_13
+                  text_color: ${c_body}
+
+        # ---- 4. FOOTER (x 20-460, y 440-460) ------------------------------
+        - label:
+            id: footer
+            x: 20
+            y: 440
+            width: 440
+            height: 20
+            pad_top: 2
+            long_mode: DOT
+            text: "Next door sees when your dogs are out"
+            text_font: font_600_13
+            text_color: ${c_muted}
+
+script:
+  - id: main_refresh
+    then:
+      - lambda: |-
+          struct St { uint32_t bg, edge, ink; const char *title, *sub; };
+          static const St ST[4] = {
+            {${c_unknown_bg}, ${c_unknown_edge}, ${c_unknown_ink}, "Checking…", "Waiting for next door."},
+            {${c_inside_bg},  ${c_inside_edge},  ${c_inside_ink},  "Inside", "Safe to let yours out."},
+            {${c_possibly_bg}, ${c_possibly_edge}, ${c_possibly_ink}, "Possibly Outside", "They may be in the backyard."},
+            {${c_out_bg},     ${c_out_edge},     ${c_out_ink},     "Outside", "Please wait, or ask them to bring their dogs in."},
+          };
+          auto set_text = [](lv_obj_t *o, const char *t) {
+            if (strcmp(lv_label_get_text(o), t) != 0) lv_label_set_text(o, t);
+          };
+          // Local time of an epoch as "8:24 PM" (%-I:%M %p), "--:--" when unknown.
+          auto fmt_time = [](int ts, char *out, size_t n) {
+            if (ts <= 0) { snprintf(out, n, "--:--"); return; }
+            ESPTime t = ESPTime::from_epoch_local(ts);
+            int h = t.hour % 12;
+            snprintf(out, n, "%d:%02d %s", h == 0 ? 12 : h, t.minute, t.hour >= 12 ? "PM" : "AM");
+          };
+
+          // Offline (connectivity_core.yaml): 0 none, 1 wifi, 2 tunnel, 3 ha. Overrides the
+          // card, both tiles and the footer. After reconnecting, show "Checking…" until HA
+          // has re-sent the states (ha_fresh) instead of a stale status.
+          const int off = id(offline_reason);
+          const bool fresh = id(ha_fresh);
+          int s = id(status_code);
+          if (s < 0 || s > 3 || !fresh || off) s = 0;
+          const bool out = id(their_out);
+          const bool maybe = id(their_dogs) == 1;            // possibly out: Back in, like out
+          const bool api = id(api_up);
+          const bool can_ask = (s == 2 || s == 3);
+          // Requests that are shown: theirs only while next door may be out, ours only
+          // while our dogs are out or possibly out (local state: shown offline too).
+          const int treq = can_ask ? id(their_req) : 0;
+          const int oreq = id(their_dogs) != 0 ? id(our_req) : 0;
+
+          // Clock + countdown (every call)
+          auto now = id(ha_time).now();
+          if (!now.is_valid()) now = id(sntp_time).now();
+          char buf[40];
+          if (now.is_valid()) {
+            int h = now.hour % 12;
+            snprintf(buf, sizeof buf, "%d:%02d %s", h == 0 ? 12 : h, now.minute, now.hour >= 12 ? "PM" : "AM");
+          } else {
+            snprintf(buf, sizeof buf, "--:--");
+          }
+          set_text(id(hdr_clock), buf);
+
+          if (out) {
+            if (now.is_valid() && id(out_ends_at) > 0) {     // local countdown: shown offline too
+              int r = id(out_ends_at) - (int) now.timestamp;
+              if (r < 0) r = 0;
+              snprintf(buf, sizeof buf, "Auto back in %d:%02d", r / 60, r % 60);
+            } else {
+              snprintf(buf, sizeof buf, "Auto back in --:--");
+            }
+            set_text(id(mine_action), buf);
+          } else if (maybe) {
+            set_text(id(mine_action), "May still be outside");
+          } else {
+            set_text(id(mine_action), "Lets next door know");
+          }
+
+          // Card: status -> their_req 2 subtitle -> our_req 1 "Bring yours in?"
+          St cs = ST[s];
+          char tbuf[16], sub[96];
+          if (treq == 2) cs.sub = "Next door got your request and is bringing their dogs in.";
+          const bool bring = (oreq == 1);
+          if (bring) {
+            fmt_time(id(our_req_at), tbuf, sizeof tbuf);
+            snprintf(sub, sizeof sub, "Next door asked at %s. They want to let their dogs out.", tbuf);
+            cs = {${c_bring_bg}, ${c_bring_edge}, ${c_bring_ink}, "Bring yours in?", sub};
+          }
+          if (off) {
+            static const char *const OFF_SUB[4] = {"", "This screen isn't on your Wi-Fi.",
+              "Can't reach next door's network.", "Next door's system isn't answering."};
+            cs = {${c_unknown_bg}, ${c_unknown_edge}, ${c_unknown_ink}, "No connection", OFF_SUB[off]};
+          }
+          // "Neighbor's Dogs are" + state, only while showing a status (not checking/bring/offline)
+          const bool who = (s != 0) && !bring && !off;
+          if (who != !lv_obj_has_flag(id(card_who), LV_OBJ_FLAG_HIDDEN)) {
+            if (who) lv_obj_clear_flag(id(card_who), LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(id(card_who), LV_OBJ_FLAG_HIDDEN);
+          }
+          set_text(id(card_title), cs.title);
+          set_text(id(card_sub), cs.sub);
+
+          // Left tile: 0 no need, 1 ask, 2 asked/waiting, 3 asked/on it, 4 On it (our_req 1)
+          int left = can_ask ? 1 : 0;
+          if (treq == 1) left = 2;
+          if (treq == 2) left = 3;
+          if (bring) left = 4;
+          if (off && !bring) left = 5;                        // On it works offline
+          static const char *const LEFT[6] = {
+            "No need to ask", "Ask them to bring dogs in", "Asked · waiting", "Asked · they're on it", "On it",
+            "Ask unavailable"};
+          set_text(id(ask_label), LEFT[left]);
+
+          set_text(id(mine_label), out ? "YOUR DOGS · OUT" : maybe ? "YOUR DOGS · MAYBE OUT" : "YOUR DOGS · IN");
+          set_text(id(mine_state), (out || maybe) ? "Back in" : "Letting out");
+
+          // Footer: default -> their_out -> their_req 1 -> their_req 2 -> our_req 1 -> our_req 2
+          // -> "Couldn't reach" (step 3) -> offline footer on top of everything.
+          char fbuf[80];
+          const char *foot = out ? "Next door was told your dogs are out" : "Next door sees when your dogs are out";
+          if (treq == 1) {
+            fmt_time(id(their_req_at), tbuf, sizeof tbuf);
+            snprintf(fbuf, sizeof fbuf, "Request sent at %s · waiting for next door", tbuf);
+            foot = fbuf;
+          }
+          if (treq == 2) {
+            fmt_time(id(their_ack_at), tbuf, sizeof tbuf);
+            snprintf(fbuf, sizeof fbuf, "Next door replied at %s", tbuf);
+            foot = fbuf;
+          }
+          if (oreq == 1) foot = "Tap On it now, then Back in once yours are inside";
+          if (oreq == 2) foot = "You told next door you're bringing yours in";
+          if (id(footer_error)) foot = "Couldn't reach next door. Try again.";
+          if (off) {
+            static const char *const OFF_FOOT[4] = {"", "Check your router, or Settings › Wi-Fi",
+              "Wi-Fi is fine · retrying the secure link…", "Link is up · waiting for next door…"};
+            foot = OFF_FOOT[off];
+          }
+          set_text(id(footer), foot);
+
+          // Styles: only when the state combination changes
+          const bool left_tap = (left == 1 && api && !off) || left == 4;
+          static int last_key = -1;
+          const int key = s | (out << 2) | (left_tap << 3) | (left << 6) | (bring << 10) | (off << 11) | (maybe << 14);
+          if (key == last_key) return;
+          last_key = key;
+
+          // Pressed look: 12% darker, or lighter on dark tiles; none while the tile is not tappable.
+          auto set_bg = [](lv_obj_t *o, uint32_t hex, bool tappable) {
+            lv_color_t c = lv_color_hex(hex);
+            lv_color_t p = c;
+            if (tappable) p = lv_color_brightness(c) < 128 ? lv_color_lighten(c, 31) : lv_color_darken(c, 31);
+            lv_obj_set_style_bg_color(o, c, 0);
+            lv_obj_set_style_bg_color(o, p, LV_STATE_PRESSED);
+          };
+
+          lv_obj_set_style_bg_color(id(card), lv_color_hex(cs.bg), 0);
+          id(card_bg) = cs.bg;
+          id(card_edge) = cs.edge;
+          id(card_ink) = cs.ink;
+          id(card_gen)++;
+          lv_obj_set_style_border_color(id(card), lv_color_hex(cs.edge), 0);
+          lv_obj_set_style_bg_color(id(card_tile), lv_color_hex(cs.edge), 0);
+          lv_obj_set_style_image_recolor(id(card_icon), lv_color_hex(cs.ink), 0);
+          lv_obj_set_style_text_color(id(card_title), lv_color_hex(cs.ink), 0);
+
+          struct Tile { uint32_t bg, ink; lv_opa_t opa; };
+          const lv_opa_t OPA_OFF = 115;                          // 45%: offline, not tappable
+          const Tile TL[6] = {
+            {${c_surface},   ${c_dim},          LV_OPA_60},     // no need to ask
+            {ST[s].ink,      ${c_on_accent},    LV_OPA_COVER},  // ask
+            {${c_surface},   ${c_req_wait_ink}, LV_OPA_COVER},  // asked · waiting
+            {${c_surface},   ${c_req_ok_ink},   LV_OPA_COVER},  // asked · they're on it
+            {${c_bring_ink}, ${c_on_bring},     LV_OPA_COVER},  // On it
+            {${c_surface},   ${c_dim},          OPA_OFF},       // ask unavailable (offline)
+          };
+          const Tile &tl = TL[left];
+          set_bg(id(ask_tile), tl.bg, left_tap);
+          lv_obj_set_style_opa(id(ask_tile), tl.opa, 0);
+          lv_obj_set_style_image_recolor(id(ask_icon), lv_color_hex(tl.ink), 0);
+          lv_obj_set_style_text_color(id(ask_label), lv_color_hex(tl.ink), 0);
+
+          // Your dogs: out (blue), possibly out (the status card's amber), inside (neutral)
+          const uint32_t m_bg = out ? ${c_mine_out_bg} : maybe ? ${c_possibly_bg} : ${c_mine_in_bg};
+          const uint32_t m_edge = out ? ${c_mine_out_edge} : maybe ? ${c_possibly_edge} : ${c_mine_in_edge};
+          const uint32_t m_ink = out ? ${c_mine_out_ink} : maybe ? ${c_possibly_ink} : ${c_mine_in_ink};
+          set_bg(id(mine_tile), m_bg, true);   // always tappable, offline too
+          lv_obj_set_style_opa(id(mine_tile), LV_OPA_COVER, 0);
+          lv_obj_set_style_border_color(id(mine_tile), lv_color_hex(m_edge), 0);
+          lv_obj_set_style_text_color(id(mine_state), lv_color_hex(m_ink), 0);
+
+          // Offline check row: layers before the failed one ok, the failed one bad, after it dim.
+          lv_obj_set_hidden(id(card_checks), off == 0);
+          lv_obj_set_hidden(id(chk_tunnel), !${has_wireguard});
+          if (off) {
+            lv_obj_t *const DOT[3] = {id(chk_wifi_dot), id(chk_tunnel_dot), id(chk_ha_dot)};
+            lv_obj_t *const LBL[3] = {id(chk_wifi_lbl), id(chk_tunnel_lbl), id(chk_ha_lbl)};
+            for (int i = 0; i < 3; i++) {
+              const int layer = i + 1;
+              const uint32_t c = layer < off ? ${c_inside_ink} : layer == off ? ${c_out_ink} : ${c_dim};
+              lv_obj_set_style_bg_color(DOT[i], lv_color_hex(c), 0);
+              lv_obj_set_style_text_color(LBL[i], lv_color_hex(c), 0);
+            }
+          }
+
+  - id: !extend dogs_changed
+    then:
+      - script.execute: main_refresh
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: main_refresh

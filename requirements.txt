@@ -1,0 +1,2 @@
+# Pinned deliberately; bump it on purpose and rebuild every device.
+esphome==2026.11.0

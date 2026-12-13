@@ -1,0 +1,149 @@
+# =============================================================================
+# PAGE - debug (raw values and mapped globals)
+# =============================================================================
+# Uses only main_display (via lvgl), theme ids, the globals from
+# common/dogs_state.yaml and the household state (hh_*, common/household_core.yaml). Rows refresh from dogs_changed; the countdown,
+# connectivity and clock refresh every second. "Night" opens night mode and
+# dimming (common/ui/debug_night.yaml; the time offset in test builds), "Network"
+# the connectivity page (common/ui/debug_network.yaml).
+# =============================================================================
+
+lvgl:
+  pages:
+    - id: debug_page
+      bg_color: ${c_bg}
+      widgets:
+        - label: {id: dbg_status,  x: 16, y: 14,  width: 448, long_mode: CLIP, text: "neighbor_status: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_their,   x: 16, y: 42,  width: 448, long_mode: CLIP, text: "req_to_us: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_our,     x: 16, y: 70,  width: 448, long_mode: CLIP, text: "our_req: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_out,     x: 16, y: 98,  width: 448, long_mode: CLIP, text: "dogs: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_timer,   x: 16, y: 126, width: 448, long_mode: CLIP, text: "possibly_until: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_ends,    x: 16, y: 154, width: 448, long_mode: CLIP, text: "back_in_at: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbg_minutes, x: 16, y: 182, width: 448, long_mode: CLIP, text: "minutes: -", text_font: font_500_20, text_color: "${c_text}"}
+        - label:
+            text: "countdown"
+            align: TOP_MID
+            y: 224
+            text_font: font_500_20
+            text_color: ${c_muted}
+        - label:
+            id: dbg_countdown
+            text: "0"
+            align: TOP_MID
+            y: 248
+            text_font: font_800_72
+            text_color: ${c_warn}
+        - label: {id: dbg_conn,   x: 16, y: 350, width: 448, long_mode: CLIP, text: "wifi: - api: -", text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {id: dbg_time,   x: 16, y: 378, width: 448, long_mode: CLIP, text: "time: -", text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {id: dbg_update, x: 16, y: 406, width: 448, long_mode: CLIP, text: "last_update: -", text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {text: "${env}", x: 284, y: 438, text_font: font_500_20, text_color: "${c_muted}"}
+        - button:
+            id: dbg_night
+            x: 16
+            y: 432
+            width: 120
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show:
+                  id: debug_night_page
+                  animation: NONE
+                  time: 0ms
+            widgets:
+              - label: {text: "Night", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            id: dbg_network
+            x: 146
+            y: 432
+            width: 126
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show:
+                  id: debug_network_page
+                  animation: NONE
+                  time: 0ms
+            widgets:
+              - label: {text: "Network", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            id: dbg_back
+            x: 360
+            y: 432
+            width: 104
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show:
+                  id: main_page
+                  animation: NONE
+                  time: 0ms
+            widgets:
+              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+
+script:
+  - id: !extend dogs_changed
+    then:
+      - lvgl.label.update:
+          id: dbg_status
+          text: !lambda |-
+            return str_sprintf("neighbor_status: %s → %d", id(neighbor_status).state.empty() ? "-" : id(neighbor_status).state.c_str(), id(status_code));
+      - lvgl.label.update:
+          id: dbg_their
+          text: !lambda |-
+            return str_sprintf("req_to_us: %d at %d → %d", id(hh_req_to_us), id(hh_req_to_us_at), id(their_req));
+      - lvgl.label.update:
+          id: dbg_our
+          text: !lambda |-
+            return str_sprintf("our_req: %d at %d → %d", id(hh_our_req), id(hh_our_req_at), id(our_req));
+      - lvgl.label.update:
+          id: dbg_out
+          text: !lambda |-
+            return str_sprintf("dogs: %d → %s", id(hh_dogs), id(their_out) ? "out" : "not out");
+      - lvgl.label.update:
+          id: dbg_timer
+          text: !lambda |-
+            return str_sprintf("possibly_until: %d", id(hh_possibly_until));
+      - lvgl.label.update:
+          id: dbg_ends
+          text: !lambda |-
+            return str_sprintf("back_in_at: %d → %d", id(hh_back_in_at), id(out_ends_at));
+      - lvgl.label.update:
+          id: dbg_minutes
+          text: !lambda |-
+            return str_sprintf("minutes: back %d, possibly %d, req %d, our %d", id(hh_back_in_min), id(hh_possibly_min), id(hh_request_min), id(hh_our_request_min));
+
+interval:
+  - interval: 1s
+    then:
+      - lvgl.label.update:
+          id: dbg_countdown
+          text: !lambda |-
+            auto t = id(ha_time).now();
+            if (!t.is_valid()) t = id(sntp_time).now();
+            if (id(out_ends_at) == 0 || !t.is_valid()) return std::string("0");
+            int r = id(out_ends_at) - (int) t.timestamp;
+            if (r < 0) r = 0;
+            return str_sprintf("%d:%02d", r / 60, r % 60);
+      - lvgl.label.update:
+          id: dbg_conn
+          text: !lambda |-
+            return str_sprintf("wifi: %s   api: %s", wifi::global_wifi_component->is_connected() ? "yes" : "no", api::global_api_server->is_connected() ? "yes" : "no");
+      - lvgl.label.update:
+          id: dbg_time
+          text: !lambda |-
+            auto t = id(ha_time).now();
+            if (!t.is_valid()) t = id(sntp_time).now();
+            if (!t.is_valid()) return std::string("time: not synced");
+            return "time: " + t.strftime("%Y-%m-%d %H:%M:%S") + str_sprintf(" (%d)", (int) t.timestamp);
+      - lvgl.label.update:
+          id: dbg_update
+          text: !lambda |-
+            if (id(last_update) == 0) return std::string("last_update: never");
+            auto t = ESPTime::from_epoch_local(id(last_update));
+            return "last_update: " + t.strftime("%H:%M:%S") + str_sprintf(" (%d)", id(last_update));

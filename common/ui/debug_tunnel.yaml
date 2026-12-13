@@ -1,0 +1,89 @@
+# =============================================================================
+# PAGE - debug tunnel (the secure link; firewall probe in test builds)
+# =============================================================================
+# Included by the device files (after every other page: LVGL boots on the first page) only while
+# has_wireguard is "true".
+# Opened from the debug Network page's "Tunnel" button (dbg_open_tunnel hook in
+# common/ui/debug_network.yaml). Refreshed every second while showing:
+#   tunnel address, endpoint (DNS name and the router's outer address as seen), peer online
+#   (a session key is valid), the secure-link layer, router last heard, last handshake,
+#   uptime (an outage must not reboot the screen), and the boot -> link up / HA times.
+#   Byte counters: the WireGuard library in ESPHome 2026.11.0 keeps none.
+# Test builds add the "Probe network" button and its results below (common/wireguard_probe.yaml
+# extends this page); live builds have none of it.
+# =============================================================================
+
+lvgl:
+  pages:
+    - id: debug_tunnel_page
+      bg_color: ${c_bg}
+      on_load:
+        - script.execute: dbg_tunnel_refresh
+      widgets:
+        - label: {id: dbgt_addr,   x: 16, y: 14,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgt_host,   x: 16, y: 42,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgt_seen,   x: 16, y: 70,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {id: dbgt_peer,   x: 16, y: 98,  width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgt_layer,  x: 16, y: 126, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgt_hs,     x: 16, y: 154, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgt_bytes,  x: 16, y: 182, width: 448, long_mode: CLIP, text: "bytes rx/tx: not kept by this WireGuard", text_font: font_500_20, text_color: "${c_muted}"}
+        - label: {id: dbgt_uptime, x: 16, y: 210, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_text}"}
+        - label: {id: dbgt_boot,   x: 16, y: 238, width: 448, long_mode: CLIP, text: "-", text_font: font_500_20, text_color: "${c_muted}"}
+        - button:
+            x: 360
+            y: 432
+            width: 104
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: debug_network_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+
+script:
+  - id: !extend dbg_open_tunnel
+    then:
+      - lvgl.page.show: {id: debug_tunnel_page, animation: NONE, time: 0ms}
+
+  - id: dbg_tunnel_refresh
+    then:
+      - lambda: |-
+          auto secs = [](int ms, char *buf, size_t n) {
+            if (ms < 0) snprintf(buf, n, "never");
+            else snprintf(buf, n, "%d s ago", ms / 1000);
+            return buf;
+          };
+          char a[24], b[24];
+          lv_label_set_text(id(dbgt_addr), "Tunnel address: ${wg_address}/32");
+          lv_label_set_text(id(dbgt_host), "Endpoint: ${wg_endpoint_host}:${wg_peer_port}");
+          lv_label_set_text_fmt(id(dbgt_seen), "  router seen at %s", id(wg_endpoint).c_str());
+          lv_label_set_text_fmt(id(dbgt_peer), "Peer online (key valid): %s", id(wg_keys) ? "yes" : "no");
+          lv_label_set_text_fmt(id(dbgt_layer), "Secure link: %s   heard %s", id(layer_tunnel) ? "up" : "DOWN",
+                                secs(id(wg_heard_ms), a, sizeof a));
+          lv_label_set_text_fmt(id(dbgt_hs), "Last handshake: %s", secs(id(wg_hs_ms), b, sizeof b));
+          const uint32_t up = millis() / 1000;
+          lv_label_set_text_fmt(id(dbgt_uptime), "Uptime: %uh %02um %02us", (unsigned) (up / 3600),
+                                (unsigned) (up / 60 % 60), (unsigned) (up % 60));
+          auto at = [](uint32_t ms, char *buf, size_t n) {
+            if (ms == 0) snprintf(buf, n, "-"); else snprintf(buf, n, "%.1f s", ms / 1000.0f);
+            return buf;
+          };
+          lv_label_set_text_fmt(id(dbgt_boot), "Boot -> link %s, HA %s", at(id(wg_up_at_ms), a, sizeof a),
+                                at(id(ha_up_at_ms), b, sizeof b));
+      - script.execute: dbg_tunnel_refresh_more
+
+  # Hook: test builds add the probe results (common/wireguard_probe.yaml).
+  - id: dbg_tunnel_refresh_more
+    then:
+      - lambda: '// filled in by common/wireguard_probe.yaml in test builds (!extend)'
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lvgl.page.is_showing: debug_tunnel_page
+          then:
+            - script.execute: dbg_tunnel_refresh

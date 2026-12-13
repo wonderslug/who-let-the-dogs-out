@@ -1,0 +1,48 @@
+# =============================================================================
+# CONNECTIVITY (host) - Wi-Fi stand-in for a host build against real HA
+# =============================================================================
+# The Mac has no Wi-Fi radio for ESPHome and no tunnel: both count as up, and a network
+# is always "saved" (no setup screen). Only the HA layer is real: the api.connected
+# condition, counting only clients that subscribed to states (as common/connectivity.yaml).
+# Not common/wifi_setup.yaml: the Wi-Fi pages get the portable core with hooks that find
+# no networks and fail at once, so Choose Wi-Fi / Forget do nothing lasting here.
+# =============================================================================
+
+packages:
+  core: !include connectivity_core.yaml
+  wifi_setup: !include wifi_setup_core.yaml
+
+script:
+  - id: !extend connectivity_read
+    then:
+      - lambda: |-
+          id(wifi_saved) = true;        // Forget comes back here within a second
+          id(layer_wifi) = true;
+          id(layer_tunnel) = true;
+          id(layer_ha) = false;
+          id(wifi_ssid) = "Host";
+          id(wifi_rssi) = -50;
+      - if:
+          condition:
+            api.connected:
+              state_subscription_only: true
+          then:
+            - lambda: 'id(layer_ha) = true;'
+
+  - id: !extend wifi_hw_scan
+    then:
+      - lambda: |-
+          id(wifi_scan_ssid).clear();
+          id(wifi_scan_rssi).clear();
+          id(wifi_scan_lock).clear();
+      - script.execute: wifi_scan_finish
+  - id: !extend wifi_hw_connect
+    then:
+      - lambda: 'id(wifi_try_ok) = false;'
+      - script.execute: wifi_connect_done
+
+api:
+  on_client_connected:
+    - script.execute: connectivity_check
+  on_client_disconnected:
+    - script.execute: connectivity_check

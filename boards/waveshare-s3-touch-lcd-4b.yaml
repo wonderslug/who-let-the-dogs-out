@@ -1,0 +1,370 @@
+# =============================================================================
+# BOARD - Waveshare ESP32-S3-Touch-LCD-4B (480x480 ST7701 RGB, GT911 touch)
+# =============================================================================
+# Hardware only. Provides the standard ids the UI relies on:
+#   main_display, main_touch, backlight, chime_play (sound + the card flash from
+#   common/chime_flash.yaml; see AUDIO below)
+#
+# Sources (the S3 board, not the ESP32-P4 "P4-WIFI6-Touch-LCD-4B"):
+#   - Waveshare demo pin_config.h (github.com/waveshareteam/ESP32-S3-Touch-LCD-4B,
+#     examples/arduino/libraries/Mylibrary/pin_config.h), "cross-checked against
+#     the public schematic", and hardware/pin-audit.md in the same repo
+#   - Waveshare ESP-IDF BSP waveshare/esp32_s3_touch_lcd_4b v2.0.0
+#   - Waveshare Arduino 02_GFX_AsciiTable (panel timings, Arduino_GFX st7701_type1 init)
+#   - Audio: the schematic (files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B/ESP32-S3-Touch-LCD-4B.pdf),
+#     the BSP's bsp_audio_init / bsp_audio_codec_speaker_init, and Arduino 07_ES8311
+#
+# UNTESTED ON HARDWARE. First flash: watch the boot log, then check picture,
+# colours (red/blue swap -> color_order), touch direction, backlight, no speaker noise.
+#
+# Wiring summary:
+#   I2C GPIO47/48: TCA9554 0x20, AXP2101 0x34, GT911, PCF85063, QMI8658, ES8311, ES7210
+#   TCA9554: P0 LCD CS, P1 LCD SDA, P2 LCD SCL (3-wire init bus, bit-banged),
+#            P3 speaker amp CTRL (high = on), P5 LCD + touch reset (BSP), P6 touch INT,
+#            P7 LCD reset (pin_config.h)
+#   RGB: DE 17, VSYNC 3, HSYNC 46, PCLK 9; R 10-14, G 21 8 18 45 38 39, B 40 41 42 2 1
+#   Backlight GPIO4, active low (the BSP writes duty = 100 % - brightness)
+#   I2S: MCLK 5, BCLK 16, LRCK 7, DOUT 6 (ES8311), DIN 15 (ES7210, unused)
+#   Speaker: ES8311 (I2C 0x18, CE low) OUTP/OUTN -> NS4150B class-D amp (U13, VDD = 3V3)
+#            -> MX1.25 2P header, 8 ohm 2 W speaker. NS4150B CTRL <- EXIO3 through R63 (0 ohm),
+#            pulled down by R65 10k: off while P3 is low or still an input.
+#
+# Open points:
+#   - LCD reset: pin_config.h says P7, the BSP pulses P5 ("shared with LCD reset")
+#     and leaves LCD RST unconnected. Both demos end with P5 driven high; with P7
+#     as the display reset and P5 left an input, the panel stayed black (backlight
+#     on, init sent). So the display pulses P5 (LCD + GT911 reset) and P7 is driven
+#     high from boot in case it is a reset too. GT911 then answers at 0x5D or 0x14;
+#     the driver tries both. Never give the GT911 a reset pin: it would blank the panel.
+#   - AXP2101: no ESPHome component; the BSP does not configure it either, so the
+#     power-on rail defaults are relied on.
+#   - The amp runs from 3V3 (schematic), not the 5 V the BSP's hw_gain assumes: about
+#     0.5 W into 8 ohm at most.
+# =============================================================================
+
+substitutions:
+  has_speaker: "true"
+  # Chime sound, one of the embedded files (media_player files: below):
+  #   knock (default), knock_warm, knock_soft. Change it here or with -s chime_sound knock_soft.
+  chime_sound: knock
+  # Loudness at Volume 100, as ES8311 DAC gain in dB (0 = unity, 0xBF). The clips peak at
+  # about -8 dBFS, so anything up to +6 stays clear of clipping. Volume v (1..100) plays at
+  # chime_max_db + 10*log2(v/100) dB: 50 is -10 dB (half as loud), 20 is -23 dB, 10 is -33 dB.
+  chime_max_db: "0"
+  # The amp goes off this long after a chime ends (no idle hiss). amp_always_on "true"
+  # leaves it on from the first chime, if switching it ever clicks.
+  amp_off_after: "300ms"
+  amp_always_on: "false"
+  screen_width: "480"
+  screen_height: "480"
+  # Lowest PWM duty that still visibly lights the panel. Any brightness above 0 maps
+  # onto min_power..100 %, so the 5 % floor in common/display_power.yaml stays visible.
+  backlight_min_power: "0.02"  # UNVERIFIED for this panel
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+
+psram:
+  mode: octal              # N16R8: esptool reports "Embedded PSRAM 8MB", octal on the S3R8
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0
+
+i2c:
+  sda: GPIO47
+  scl: GPIO48
+
+pca9554:
+  - id: exio               # TCA9554PWR, address pins grounded
+    address: 0x20
+
+spi:
+  - id: lcd_spi            # ST7701 3-wire init bus through the expander
+    interface: software
+    clk_pin:
+      pca9554: exio
+      number: 2
+      allow_other_uses: true
+    mosi_pin:
+      pca9554: exio
+      number: 1
+      allow_other_uses: true
+
+display:
+  - platform: mipi_rgb
+    model: CUSTOM          # ST7701 with the init from Waveshare's ESP-IDF BSP (below); the
+    id: main_display       # ST7701S model's Arduino_GFX type1 init gave wrong colours here
+    spi_id: lcd_spi
+    spi_mode: MODE3
+    data_rate: 2MHz
+    cs_pin:
+      pca9554: exio
+      number: 0
+    reset_pin:             # P5: LCD + touch reset (BSP); held high after the pulse
+      pca9554: exio
+      number: 5
+    dimensions:
+      width: 480
+      height: 480
+    pixel_mode: 18bit      # both Waveshare inits select RGB666 (0x3A)
+    # Waveshare BSP esp32_s3_touch_lcd_4b v2.0.0 lcd_init_cmds, minus its tail
+    # (36 00, 3A 66, 21, 29), which ESPHome appends from madctl/pixel_mode/invert_colors.
+    # The ST7701S model's type1 init (C2 31 05, B1 32, B2 07, page-3 E5 E4) showed
+    # near-black as blue and orange as pink; CD 00 instead of 08 turned it all green.
+    init_sequence:
+      - [0x11]
+      - delay 120ms
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]
+      - [0xC0, 0x3B, 0x00]
+      - [0xC1, 0x0D, 0x02]
+      - [0xC2, 0x21, 0x08]
+      - [0xCD, 0x08]
+      - [0xB0, 0x00, 0x11, 0x18, 0x0E, 0x11, 0x06, 0x07, 0x08, 0x07, 0x22, 0x04, 0x12, 0x0F, 0xAA, 0x31, 0x18]
+      - [0xB1, 0x00, 0x11, 0x19, 0x0E, 0x12, 0x07, 0x08, 0x08, 0x08, 0x22, 0x04, 0x11, 0x11, 0xA9, 0x32, 0x18]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x11]
+      - [0xB0, 0x60]
+      - [0xB1, 0x30]
+      - [0xB2, 0x87]
+      - [0xB3, 0x80]
+      - [0xB5, 0x49]
+      - [0xB7, 0x85]
+      - [0xB8, 0x21]
+      - [0xC1, 0x78]
+      - [0xC2, 0x78]
+      - delay 20ms
+      - [0xE0, 0x00, 0x1B, 0x02]
+      - [0xE1, 0x08, 0xA0, 0x00, 0x00, 0x07, 0xA0, 0x00, 0x00, 0x00, 0x44, 0x44]
+      - [0xE2, 0x11, 0x11, 0x44, 0x44, 0xED, 0xA0, 0x00, 0x00, 0xEC, 0xA0, 0x00, 0x00]
+      - [0xE3, 0x00, 0x00, 0x11, 0x11]
+      - [0xE4, 0x44, 0x44]
+      - [0xE5, 0x0A, 0xE9, 0xD8, 0xA0, 0x0C, 0xEB, 0xD8, 0xA0, 0x0E, 0xED, 0xD8, 0xA0, 0x10, 0xEF, 0xD8, 0xA0]
+      - [0xE6, 0x00, 0x00, 0x11, 0x11]
+      - [0xE7, 0x44, 0x44]
+      - [0xE8, 0x09, 0xE8, 0xD8, 0xA0, 0x0B, 0xEA, 0xD8, 0xA0, 0x0D, 0xEC, 0xD8, 0xA0, 0x0F, 0xEE, 0xD8, 0xA0]
+      - [0xEB, 0x02, 0x00, 0xE4, 0xE4, 0x88, 0x00, 0x40]
+      - [0xEC, 0x3C, 0x00]
+      - [0xED, 0xAB, 0x89, 0x76, 0x54, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x20, 0x45, 0x67, 0x98, 0xBA]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x00]
+    invert_colors: true    # both Waveshare inits send 0x21 (IPS)
+    color_order: RGB
+    pclk_frequency: 16MHz
+    pclk_inverted: false
+    hsync_front_porch: 10
+    hsync_pulse_width: 8
+    hsync_back_porch: 50
+    vsync_front_porch: 10
+    vsync_pulse_width: 8
+    vsync_back_porch: 20
+    de_pin: GPIO17
+    pclk_pin: GPIO9
+    hsync_pin:
+      number: GPIO46
+      ignore_strapping_warning: true
+    vsync_pin:
+      number: GPIO3
+      ignore_strapping_warning: true
+    data_pins:             # LSB first
+      red: [10, 11, 12, 13, 14]
+      green: [21, 8, 18, 45, 38, 39]
+      blue: [40, 41, 42, 2, 1]
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: gt911
+    id: main_touch
+    display: main_display
+    update_interval: 16ms  # polled: INT is on the expander (P6)
+    # No on_touch log: with the keyboard's fixed key positions, touch coordinates would
+    # reveal a Wi-Fi password typed on screen.
+
+switch:
+  - platform: gpio         # P7: LCD reset per pin_config.h; high = run. Set before the display
+    id: lcd_reset_p7       # (HARDWARE priority), so it never holds the panel in reset
+    internal: true
+    restore_mode: ALWAYS_ON
+    pin:
+      pca9554: exio
+      number: 7
+  - platform: gpio         # NS4150B CTRL (EXIO3, high = on); chime_audio switches it
+    id: speaker_amp
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin:
+      pca9554: exio
+      number: 3
+
+output:
+  # ESPHome issue #11748: the SPI bus (priority BUS) sets up its clock and data pins
+  # before the expander (priority IO), whose setup then makes every pin an input, so
+  # the ST7701 init never reaches the panel (lit, black, touch fine). These outputs
+  # (priority HARDWARE) set up after the expander and before the display and make
+  # the lines outputs again. CS needs none: the display sets it up itself.
+  - platform: gpio
+    id: lcd_spi_data_out
+    pin:
+      pca9554: exio
+      number: 1
+      allow_other_uses: true
+  - platform: gpio
+    id: lcd_spi_clock_out
+    pin:
+      pca9554: exio
+      number: 2
+      allow_other_uses: true
+  - platform: ledc
+    pin: GPIO4
+    id: backlight_pwm
+    frequency: 5000Hz      # BSP: LEDC 5 kHz
+    inverted: true         # BSP: duty = 100 % - brightness
+    min_power: ${backlight_min_power}
+    zero_means_zero: true
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    id: backlight
+    name: Backlight
+    internal: true               # not an HA entity: display_power.yaml owns the backlight
+    restore_mode: RESTORE_DEFAULT_ON
+    default_transition_length: 0s
+    gamma_correct: 1.0           # slider percent = PWM duty (2.8 made 5 % ~ 0 % duty: dark)
+
+# =============================================================================
+# AUDIO - the request chime (ESPHome 2026.11.0)
+# =============================================================================
+# i2s_audio bus -> speaker (i2s_audio, external DAC) -> audio_dac es8311, played by a
+# speaker media_player (platform speaker) from WAV files embedded in the firmware with its
+# `files:` option (audio_file component) and media_player.speaker.play_on_device_media_file.
+#
+# Sample rate: the clips are mono 16-bit 22.05 kHz, played as they are. The media player does
+# not resample; the speaker (i2s_mode primary) clocks the bus at the stream's rate (16-48 kHz
+# accepted), but the ES8311 sets its clock dividers once at boot from its own sample_rate. So
+# codec, speaker and pipeline are all fixed at 22050 (MCLK 256 x fs = 5.6448 MHz, in the
+# driver's coefficient table; the BSP's default rate too). A clip at another rate would play
+# with the codec mis-clocked: convert it to 22.05 kHz mono 16-bit first.
+#
+# Only the DAC side is used. The ES7210 mics are not set up; the ES8311 driver always writes
+# its ADC registers at boot, so its mic gain is left at the minimum.
+# =============================================================================
+
+i2s_audio:
+  - id: i2s_bus
+    i2s_mclk_pin: GPIO5
+    i2s_bclk_pin: GPIO16
+    i2s_lrclk_pin: GPIO7
+
+audio_dac:
+  - platform: es8311
+    id: es8311_dac
+    address: 0x18          # CE low (ES8311_CODEC_DEFAULT_ADDR in the BSP)
+    sample_rate: 22050
+    bits_per_sample: 16bit
+    use_mclk: true
+    use_microphone: false
+    mic_gain: 0DB
+
+speaker:
+  - platform: i2s_audio
+    id: chime_speaker
+    i2s_audio_id: i2s_bus
+    dac_type: external
+    i2s_dout_pin: GPIO6
+    audio_dac: es8311_dac
+    i2s_mode: primary
+    sample_rate: 22050
+    bits_per_sample: 16bit
+    channel: mono
+    # Keeps the I2S channel between chimes, so a start skips the GPIO and clock
+    # re-init (ESPHome: "the audible pop"). Allowed: nothing else is on this bus.
+    keep_alive: true
+
+media_player:
+  - platform: speaker
+    id: chime_player
+    name: Chime player
+    internal: true         # not an HA entity; only chime_play uses it
+    buffer_size: 100000    # transfer buffer; the clips are 63-76 KB
+    volume_min: 0.0        # identity: chime_audio sets the DAC level itself
+    volume_max: 1.0
+    announcement_pipeline:
+      speaker: chime_speaker
+      format: WAV
+      sample_rate: 22050
+      num_channels: 1
+    files:
+      - id: knock
+        file: ../assets/chimes/wltdo-chime-4-marimba-knock.wav
+      - id: knock_warm
+        file: ../assets/chimes/wltdo-chime-4b-knock-warm.wav
+      - id: knock_soft
+        file: ../assets/chimes/wltdo-chime-4e-knock-soft.wav
+
+packages:
+  chime_flash: !include ../common/chime_flash.yaml   # the card pulse, as on the Guition
+
+script:
+  # The chime: the card pulse, and the sound unless Volume is 0. Never blocks (both run as
+  # their own scripts). A chime while the last one still plays only pulses: no second sound.
+  - id: chime_play
+    mode: restart
+    then:
+      - logger.log: "chime"
+      - script.execute: chime_flash
+      - if:
+          condition:
+            lambda: 'return id(chime_volume) <= 0;'
+          then:
+            - logger.log: "chime: volume 0, silent"
+          else:
+            - if:
+                condition:
+                  script.is_running: chime_audio
+                then:
+                  - logger.log: "chime: still playing, sound skipped"
+                else:
+                  - script.execute: chime_audio
+
+  # One sound: amp on, set the level from chime_volume (read now, so a slider change applies to
+  # the next chime), play, wait for the end, amp off ${amp_off_after} later.
+  - id: chime_audio
+    mode: single
+    then:
+      - switch.turn_on: speaker_amp
+      - lambda: |-
+          // Perceptual curve: loudness halves every 10 dB, so Volume 50 sounds half as loud as 100.
+          // ES8311 REG32 is 0.5 dB per step, 0xBF = 0 dB; the speaker writes volume * 255 to it.
+          const int v = std::max(1, std::min(100, id(chime_volume)));
+          const float db = ${chime_max_db} + 10.0f * log2f(v / 100.0f);
+          const float reg = std::max(1.0f, std::min(255.0f, 191.0f + 2.0f * db));
+          ESP_LOGI("chime", "sound ${chime_sound}, volume %d -> %.1f dB (REG32 0x%02X)", v, db, (int) reg);
+          id(chime_player)->make_call().set_volume((reg + 0.25f) / 255.0f).perform();
+      - delay: 30ms          # NS4150B start-up before the first sample
+      - media_player.speaker.play_on_device_media_file:
+          id: chime_player
+          media_file: ${chime_sound}
+          announcement: true
+      - wait_until:
+          condition:
+            lambda: 'return id(chime_player)->state == media_player::MEDIA_PLAYER_STATE_ANNOUNCING;'
+          timeout: 2s
+      - wait_until:
+          condition:
+            lambda: 'return id(chime_player)->state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING;'
+          timeout: 10s
+      - logger.log: "chime: sound ended"
+      - if:
+          condition:
+            lambda: 'return !${amp_always_on};'
+          then:
+            - delay: ${amp_off_after}
+            - switch.turn_off: speaker_amp
+            - logger.log: "chime: amp off"

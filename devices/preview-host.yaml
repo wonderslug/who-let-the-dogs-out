@@ -1,0 +1,61 @@
+# Desktop preview: the real UI in an SDL window on the Mac, no device or HA.
+#   make preview     (keys 1/2/3/0 = status, B = your dogs out/in, R = their request (ask, ack, clear),
+#                      O = our request (ask_bring_in, on it, clear),
+#                      C/M/T = chime interval / chime on-off / test chime, J = night on/off, D = dim now,
+#                      W/L/H = simulate Wi-Fi / secure link / HA down, S = network saved on/off,
+#                      N = scans find nothing, P = screenshots; click the tiles)
+#   make shots       (writes docs/screens/*.png and exits)
+substitutions:
+  env: test
+  board: host
+  has_wireguard: "true"     # show all three check pills, as on devices (no real tunnel in the preview)
+  offline_delay: "3"        # seconds; the device uses 30
+  states_wait: "1"
+  ap_ssid: "WLTDO-Setup"  # as on live devices (the setup screen shows it)
+  # Household timing defaults in minutes, as on test devices (common/household_core.yaml)
+  default_back_in_min: "10"
+  default_possibly_min: "5"
+  default_request_min: "2"
+  default_our_request_min: "2"
+
+esphome:
+  name: wltdo-preview
+  on_boot:
+    priority: -100
+    then:
+      # PREVIEW_SHOTS=1 (set by `make shots`): take the screenshots and quit.
+      - lambda: |-
+          id(ha_fresh) = true;      // no HA: the mock's states count as current
+          id(mock_settings_defaults).execute();   // settings last for the session only
+          if (getenv("PREVIEW_SHOTS") == nullptr) id(preview_idle).execute(); else id(preview_auto).execute();
+
+packages:
+  board: !include ../boards/host-sdl.yaml
+  theme: !include ../common/theme.yaml
+  ui_core: !include ../common/ui/lvgl.yaml
+  settings: !include ../common/settings_state.yaml
+  household_core: !include ../common/household_core.yaml   # the real household rules
+  night_mode: !include ../common/night_mode.yaml
+  display_power: !include ../common/display_power.yaml
+  alert: !include ../common/alert.yaml
+  ui_main: !include ../common/ui/main.yaml
+  ui_main_actions: !include ../common/ui/main_actions.yaml
+  ui_settings: !include ../common/ui/settings.yaml
+  ui_setup: !include ../common/ui/setup.yaml
+  ui_wifi_list: !include ../common/ui/wifi_list.yaml
+  ui_wifi_password: !include ../common/ui/wifi_password.yaml
+  ui_debug_night: !include ../common/ui/debug_night.yaml
+  mock: !include ../common/preview_mock.yaml
+  ui_debug_stub: !include ../common/ui/debug_stub.yaml
+
+script:
+  - id: preview_idle
+    then:
+      - logger.log: "preview: keys 1/2/3/0 status, B your dogs, R their request, O our request, W/L/H wifi/tunnel/HA down, S network saved, N empty scans, C interval, M chime on/off, T chime, J night on/off, D dim now, P shots"
+  - id: preview_auto
+    then:
+      - delay: 2s
+      - script.execute: preview_shots
+      - script.wait: preview_shots
+      - delay: 500ms
+      - lambda: 'exit(0);'

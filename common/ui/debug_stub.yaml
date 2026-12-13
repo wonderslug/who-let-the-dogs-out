@@ -1,0 +1,39 @@
+# =============================================================================
+# PAGE - debug stub (host builds: the desktop preview and host devices)
+# =============================================================================
+# The device debug page (common/ui/debug.yaml) and its Network page read the Wi-Fi radio,
+# which the host platform lacks. This stand-in keeps the long press on the header clock
+# working: Night opens the real debug night page (common/ui/debug_night.yaml), Back the
+# main page.
+# =============================================================================
+
+lvgl:
+  pages:
+    - id: debug_page
+      bg_color: ${c_bg}
+      widgets:
+        - label: {text: "debug page (device only)", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 16
+            y: 432
+            width: 120
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: debug_night_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Night", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}
+        - button:
+            x: 360
+            y: 432
+            width: 104
+            height: 36
+            radius: 10
+            bg_color: ${c_surface}
+            shadow_width: 0
+            on_click:
+              - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+            widgets:
+              - label: {text: "Back", align: CENTER, text_font: font_500_20, text_color: "${c_text}"}

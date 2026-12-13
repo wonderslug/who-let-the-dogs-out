@@ -1,0 +1,17 @@
+# =============================================================================
+# VISUAL CHIME - chime_play for boards without a speaker (has_speaker "false")
+# =============================================================================
+# Included by the board package (boards/guition-4848s040.yaml, boards/host-sdl.yaml).
+# The chime is the card flash only (common/chime_flash.yaml). mode restart: a new chime
+# restarts the flashing instead of stacking a second one.
+# =============================================================================
+
+packages:
+  flash: !include chime_flash.yaml
+
+script:
+  - id: chime_play
+    mode: restart
+    then:
+      - logger.log: "chime"
+      - script.execute: chime_flash

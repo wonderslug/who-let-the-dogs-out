@@ -1,0 +1,93 @@
+# =============================================================================
+# BOARD - Guition ESP32-S3-4848S040 (480x480 ST7701S RGB, GT911 touch)
+# =============================================================================
+# Hardware only. Provides the standard ids the UI relies on:
+#   main_display (display), main_touch (touchscreen), backlight (light),
+#   chime_play (script). No speaker on this board: chime_play is the visual
+#   chime from common/chime_visual.yaml (flashes the status card).
+# Pins and sdkconfig follow espcontrol's devices/guition-esp32-s3-4848s040.
+# =============================================================================
+
+substitutions:
+  has_speaker: "false"
+  screen_width: "480"
+  screen_height: "480"
+  # Lowest PWM duty that still visibly lights the panel. Any brightness above 0 maps
+  # onto min_power..100 %, so the 5 % floor in common/display_power.yaml stays visible.
+  backlight_min_power: "0.001"
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0
+
+spi:
+  - id: lcd_spi
+    clk_pin: GPIO48
+    mosi_pin: GPIO47
+
+i2c:
+  sda: GPIO19
+  scl:
+    number: 45
+    ignore_strapping_warning: true
+
+display:
+  - platform: mipi_rgb
+    model: GUITION-4848S040
+    id: main_display
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: gt911
+    id: main_touch
+    display: main_display
+    update_interval: 16ms
+    # The display model mirrors the panel (image is upright), the GT911 does not:
+    # flip touch to match, otherwise taps land on the opposite side of the screen.
+    # Explicit raw range (as in espcontrol) instead of the chip's auto-detected limits.
+    calibration:
+      x_min: 0
+      x_max: 480
+      y_min: 0
+      y_max: 480
+    transform:
+      mirror_x: true
+      mirror_y: true
+    # No on_touch log: with the keyboard's fixed key positions, touch coordinates would
+    # reveal a Wi-Fi password typed on screen.
+
+output:
+  - platform: ledc
+    pin: GPIO38
+    id: backlight_pwm
+    frequency: 150Hz
+    min_power: ${backlight_min_power}
+    zero_means_zero: true
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    id: backlight
+    name: Backlight
+    internal: true               # not an HA entity: display_power.yaml owns the backlight
+    restore_mode: RESTORE_DEFAULT_ON
+    default_transition_length: 0s
+    gamma_correct: 1.0           # slider percent = PWM duty (2.8 made 5 % ~ 0 % duty: dark)
+
+# No speaker: chime_play is the visual chime.
+packages:
+  chime: !include ../common/chime_visual.yaml

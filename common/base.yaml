@@ -1,0 +1,37 @@
+# =============================================================================
+# BASE - shared by every device
+# =============================================================================
+# Board-specific pieces (esp32 board, psram, logger uart) live in boards/.
+# Wi-Fi (hotspot, captive portal, saving a network) is common/wifi_setup.yaml; no
+# SSID in the YAML (test devices may add one with wifi_preset: "secrets").
+# =============================================================================
+
+substitutions:
+  project_version: "0.1.0"   # esphome project metadata (shown in HA's device info)
+
+esphome:
+  name: wltdo-${env}-${neighbor}   # neighbor: set by each device file
+  friendly_name: ${friendly_name}   # set by each device file
+  project:
+    name: wonderslug.wltdo
+    version: ${project_version}
+
+esp32:
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+time:
+  - platform: homeassistant
+    id: ha_time
+  - platform: sntp
+    id: sntp_time

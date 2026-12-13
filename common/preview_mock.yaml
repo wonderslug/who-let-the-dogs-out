@@ -1,0 +1,432 @@
+# =============================================================================
+# PREVIEW MOCK - stands in for Home Assistant on the desktop preview
+# =============================================================================
+# Keys (click the window first):
+#   1 inside   2 possibly_out   3 out   0 unknown   (our dogs, from "HA")
+#   B the Your-dogs tile: hh_let_out / hh_back_in (countdown from Settings › Dogs)
+#   W / L / H simulate Wi-Fi / secure link (tunnel) / HA down (offline screen after
+#     the preview's 3 s offline_delay; press again to recover)
+#   R their request to us: hh_ask (forced online; needs status 2 or 3) -> hh_ack_request
+#     (HA's acknowledge_request) -> cleared
+#   O our request to them: hh_ask_bring_in (HA's ask_bring_in; lets the dogs out first
+#     when inside, and starts the alert) -> hh_on_it -> cleared
+#   C cycle the chime interval   M toggle chime_enabled   T play the chime once
+#   J toggle night_active (moves the night clock just inside/outside the window via
+#     the night_sim.yaml offset)   D dim the screen now (as after Dim after)
+#   S toggle "a network is saved" (off: the setup screen)   N next scans find nothing
+#   P run the screenshot sequence (also done by `make shots`)
+# Wi-Fi (no radio on the host): scans take 1.2 s and alternate between the networks of
+# the wifi-list mockup and a longer list (a duplicate access point, a hidden network, a
+# 32-character SSID, 14 networks in all: trimmed to 12, scrolls). Connect succeeds after
+# 1 s with the password "barkbark", or for open networks except xfinitywifi; anything else
+# fails after 2 s. Forget clears "saved".
+# Taps run the real household rules (common/household_core.yaml, included by
+# devices/preview-host.yaml); status 1 clears their_req through hh::tick.
+# Provides the data layer globals, both time ids and the connectivity layers (all up
+# unless simulated). The debug page is common/ui/debug_stub.yaml (devices/preview-host.yaml).
+# =============================================================================
+
+packages:
+  globals: !include dogs_globals.yaml
+  connectivity: !include connectivity_core.yaml
+  connectivity_sim: !include connectivity_sim.yaml
+  night_sim: !include night_sim.yaml
+  wifi_setup: !include wifi_setup_core.yaml
+
+time:
+  - {platform: host, id: ha_time}
+  - {platform: host, id: sntp_time}
+
+globals:
+  - {id: mock_wifi_ssid, type: std::string, initial_value: '"Smith-Home"'}
+  - {id: mock_scans,     type: int,  initial_value: "0"}
+  - {id: mock_scan_empty, type: bool, initial_value: "false"}
+
+script:
+  # No Wi-Fi/API on the desktop: every layer is up unless simulated (W/L/H).
+  - id: !extend connectivity_read
+    then:
+      - lambda: |-
+          // wifi_saved is the mock's own state (S key, connect, Forget)
+          id(layer_wifi) = id(wifi_saved) && !id(sim_wifi_down) && !id(wifi_busy);
+          id(layer_tunnel) = true;
+          id(layer_ha) = true;
+          id(wifi_ssid) = id(layer_wifi) ? id(mock_wifi_ssid) : "";
+          id(wifi_rssi) = id(layer_wifi) ? -52 : 0;
+
+  # --- Wi-Fi hooks (common/wifi_setup_core.yaml) ------------------------------
+  - id: !extend wifi_hw_scan
+    then:
+      - delay: 1200ms
+      - lambda: |-
+          struct R { const char *ssid; int rssi; int lock; };
+          static const R A[] = {
+            {"Smith-Home", -48, 1}, {"Smith-Home-Guest", -60, 0}, {"NETGEAR42", -68, 1},
+            {"xfinitywifi", -72, 0}, {"DIRECT-7F-HP Printer", -82, 1},
+          };
+          static const R B[] = {
+            {"NETGEAR42", -68, 1}, {"Smith-Home", -71, 1}, {"", -45, 1}, {"Smith-Home", -48, 1},
+            {"Smith-Home-Guest", -60, 0}, {"xfinitywifi", -72, 0}, {"DIRECT-7F-HP Printer", -82, 1},
+            {"The-Neighbors-Very-Long-Name-24G", -77, 1}, {"Garage-Extender", -88, 0}, {"Apt-3B", -79, 1},
+            {"Linksys00412", -84, 1}, {"MySpectrumWiFi7c-2G", -86, 1}, {"Ring-Setup-4F", -90, 0},
+            {"TP-Link_2.4GHz_83F1", -74, 1}, {"Pixel_7731", -66, 1}, {"Chromecast-Setup", -91, 0},
+          };
+          auto &ss = id(wifi_scan_ssid);
+          auto &rs = id(wifi_scan_rssi);
+          auto &ls = id(wifi_scan_lock);
+          ss.clear(); rs.clear(); ls.clear();
+          const bool b = id(mock_scans)++ % 2 == 1;
+          if (!id(mock_scan_empty)) {
+            const R *src = b ? B : A;
+            const size_t n = b ? sizeof(B) / sizeof(R) : sizeof(A) / sizeof(R);
+            for (size_t i = 0; i < n; i++) { ss.push_back(src[i].ssid); rs.push_back(src[i].rssi); ls.push_back(src[i].lock); }
+          }
+      - script.execute: wifi_scan_finish
+
+  - id: !extend wifi_hw_connect
+    then:
+      - lambda: |-
+          const bool ok = id(wifi_try_pw) == "barkbark" || (id(wifi_try_pw).empty() && id(wifi_try_ssid) != "xfinitywifi");
+          id(wifi_try_ok) = ok;
+          if (ok) id(mock_wifi_ssid) = id(wifi_try_ssid);
+      - delay: !lambda 'return id(wifi_try_ok) ? 1000 : 2000;'
+      - script.execute: wifi_connect_done
+
+  - id: !extend wifi_hw_forget
+    then:
+      - logger.log: {tag: mock, format: "forget: no network saved now"}
+
+  # Wi-Fi screenshots (last in preview_shots: they leave "saved" as it was).
+  - id: mock_wifi_shot
+    parameters:
+      name: string
+    then:
+      - delay: 400ms
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+
+  - id: mock_wifi_scan_now
+    then:
+      - lambda: 'id(wifi_scan_last_ms) = 0;'
+      - script.execute: wifi_scan_request
+      - wait_until:
+          condition:
+            lambda: 'return !id(wifi_scanning);'
+          timeout: 5s
+
+  - id: mock_wifi_shots
+    then:
+      # setup screen: no network saved
+      - lambda: 'id(wifi_saved) = false;'
+      - script.execute: wifi_route
+      - script.execute: {id: mock_wifi_shot, name: "setup.bmp"}
+      - script.wait: mock_wifi_shot
+      # Choose Wi-Fi: scanning, the mockup's list, the longer list, nothing found
+      - lambda: 'id(mock_scans) = 0; id(wifi_scan_last_ms) = 0;'
+      - script.execute: {id: wifi_list_open, from: 0}
+      - script.execute: {id: mock_wifi_shot, name: "wifi-list-scanning.bmp"}
+      - script.wait: mock_wifi_shot
+      - wait_until: {condition: {lambda: 'return !id(wifi_scanning);'}, timeout: 5s}
+      - script.execute: {id: mock_wifi_shot, name: "wifi-list.bmp"}
+      - script.wait: mock_wifi_shot
+      - script.execute: mock_wifi_scan_now
+      - script.wait: mock_wifi_scan_now
+      - script.execute: {id: mock_wifi_shot, name: "wifi-list-more.bmp"}
+      - script.wait: mock_wifi_shot
+      - lambda: 'id(mock_scan_empty) = true;'
+      - script.execute: mock_wifi_scan_now
+      - script.wait: mock_wifi_scan_now
+      - script.execute: {id: mock_wifi_shot, name: "wifi-list-empty.bmp"}
+      - script.wait: mock_wifi_shot
+      - lambda: 'id(mock_scan_empty) = false; id(mock_scans) = 0;'
+      - script.execute: mock_wifi_scan_now
+      - script.wait: mock_wifi_scan_now
+      # open network: connecting on the row, then the failure (xfinitywifi is row 3)
+      - script.execute: {id: wifi_row_tap, index: 3}
+      - script.execute: {id: mock_wifi_shot, name: "wifi-list-connecting.bmp"}
+      - script.wait: mock_wifi_shot
+      - wait_until: {condition: {lambda: 'return !id(wifi_busy);'}, timeout: 5s}
+      - script.execute: {id: mock_wifi_shot, name: "wifi-list-failed.bmp"}
+      - script.wait: mock_wifi_shot
+      # password page as in the mockup (8 characters typed, masked)
+      - script.execute: {id: wifi_pw_open, ssid: "Smith-Home"}
+      - lambda: 'id(wifi_text) = "barkbark";'
+      - script.execute: wifi_pw_refresh
+      - script.execute: {id: mock_wifi_shot, name: "wifi-password.bmp"}
+      - script.wait: mock_wifi_shot
+      - lambda: 'id(wifi_text) = "Bark"; id(wifi_show) = true; id(wifi_shift) = true;'
+      - script.execute: wifi_pw_refresh
+      - script.execute: {id: mock_wifi_shot, name: "wifi-password-show-shift.bmp"}
+      - script.wait: mock_wifi_shot
+      - lambda: 'id(wifi_text) = "Bark"; id(wifi_show) = false; id(wifi_shift) = false; id(wifi_kb_num) = true;'
+      - script.execute: wifi_pw_refresh
+      - script.execute: {id: mock_wifi_shot, name: "wifi-password-numbers.bmp"}
+      - script.wait: mock_wifi_shot
+      # wrong password: connecting, then the error with the text kept
+      - lambda: 'id(wifi_text) = "barkbar1"; id(wifi_kb_num) = false;'
+      - script.execute: wifi_pw_go
+      - script.execute: {id: mock_wifi_shot, name: "wifi-connecting.bmp"}
+      - script.wait: mock_wifi_shot
+      - wait_until: {condition: {lambda: 'return !id(wifi_busy);'}, timeout: 5s}
+      - script.execute: {id: mock_wifi_shot, name: "wifi-error.bmp"}
+      - script.wait: mock_wifi_shot
+      # hidden network: name step, then the password step
+      - script.execute: wifi_hidden_open
+      - lambda: 'id(wifi_text) = "Garage-Hidden";'
+      - script.execute: wifi_pw_refresh
+      - script.execute: {id: mock_wifi_shot, name: "wifi-hidden.bmp"}
+      - script.wait: mock_wifi_shot
+      - script.execute: wifi_pw_go
+      - script.execute: {id: mock_wifi_shot, name: "wifi-hidden-password.bmp"}
+      - script.wait: mock_wifi_shot
+      # Settings > Wi-Fi > Forget dialog (network saved again)
+      - lambda: 'id(wifi_text).clear(); id(wifi_saved) = true; id(mock_wifi_ssid) = "Smith-Home";'
+      - script.execute: connectivity_check
+      - lambda: 'id(settings_tab) = 4;'
+      - lvgl.page.show: {id: settings_page, animation: NONE, time: 0ms}
+      - script.execute: settings_refresh
+      - lambda: |-
+          lv_label_set_text(id(fg_title), "Forget Smith-Home?");
+          lv_obj_set_hidden(id(fg_dialog), false);
+      - script.execute: {id: mock_wifi_shot, name: "wifi-forget.bmp"}
+      - script.wait: mock_wifi_shot
+      - lvgl.widget.hide: fg_dialog
+
+  # Settings are saved for the session only: back to the defaults at every start.
+  - id: mock_settings_defaults
+    then:
+      - lambda: |-
+          id(chime_enabled) = true;  id(chime_every_idx) = 2;  id(chime_volume) = 70;
+          id(night_chime) = false;   id(wake_on_request) = true;
+          id(night_enabled) = true;  id(night_start_idx) = 2;  id(night_end_idx) = 1;
+          id(day_brightness) = 80;   id(night_brightness) = 15; id(dim_after_idx) = 1;
+          id(hh_back_in_min) = ${default_back_in_min};     id(hh_possibly_min) = ${default_possibly_min};
+          id(hh_request_min) = ${default_request_min};     id(hh_our_request_min) = ${default_our_request_min};
+          id(sim_time_offset_min) = 0;
+      - script.execute: household_changed
+
+  # Settings screenshots: open a tab, shoot.
+  - id: mock_settings_shot
+    parameters:
+      tab: int
+      name: string
+    then:
+      - lambda: 'id(settings_tab) = tab;'
+      - lvgl.page.show: {id: settings_page, animation: NONE, time: 0ms}
+      - script.execute: settings_refresh
+      - delay: 500ms
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+
+  # Set the household state and status_code directly, then refresh the UI.
+  - id: mock_state
+    parameters:
+      status: int
+      out: bool
+      secs: int
+      treq: int
+      oreq: int
+    then:
+      - lambda: |-
+          id(status_code) = status;
+          auto t = id(ha_time).now();
+          const int now = t.is_valid() ? (int) t.timestamp : 0;
+          id(hh_dogs) = out ? hh::OUT : hh::INSIDE;
+          id(hh_back_in_at) = (out && now > 0) ? now + (secs > 0 ? secs : id(hh_back_in_min) * 60) : 0;
+          id(hh_possibly_until) = 0;
+          id(hh_req_to_us) = treq;
+          id(hh_req_to_us_at) = treq ? now : 0;
+          id(hh_our_req) = oreq;
+          id(hh_our_req_at) = oreq ? now : 0;
+      - script.execute: household_changed
+
+  # Our dogs possibly out (the countdown ended), with or without an open "Bring yours in?".
+  - id: mock_possibly_shot
+    parameters:
+      oreq: int
+      settle: int
+      name: string
+    then:
+      - script.execute: {id: mock_state, status: 1, out: false, secs: 0, treq: 0, oreq: !lambda 'return oreq;'}
+      - lambda: |-
+          auto t = id(ha_time).now();
+          id(hh_dogs) = hh::POSSIBLY_OUT;
+          id(hh_possibly_until) = t.is_valid() ? (int) t.timestamp + id(hh_possibly_min) * 60 : 0;
+      - script.execute: household_changed
+      - delay: !lambda 'return settle;'
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+
+  - id: mock_shot
+    parameters:
+      status: int
+      out: bool
+      secs: int
+      treq: int
+      oreq: int
+      settle: int          # ms before the snapshot
+      name: string
+    then:
+      - script.execute: {id: mock_state, status: !lambda 'return status;', out: !lambda 'return out;', secs: !lambda 'return secs;', treq: !lambda 'return treq;', oreq: !lambda 'return oreq;'}
+      - delay: !lambda 'return settle;'
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+
+  # Simulate one layer down (1 wifi, 2 tunnel, 3 ha), wait for the offline screen, shoot, recover.
+  - id: mock_offline_shot
+    parameters:
+      layer: int
+      name: string
+    then:
+      - lambda: |-
+          id(sim_wifi_down) = layer == 1;
+          id(sim_tunnel_down) = layer == 2;
+          id(sim_api_down) = layer == 3;
+      - script.execute: connectivity_check
+      - wait_until:
+          condition:
+            lambda: 'return id(offline_reason) == layer;'
+          timeout: 10s
+      - delay: 300ms
+      - snapshot.take:
+          id: main_display
+          filename: !lambda 'return name;'
+      - lambda: |-
+          id(sim_wifi_down) = id(sim_tunnel_down) = id(sim_api_down) = false;
+      - script.execute: connectivity_check
+      - wait_until:
+          condition:
+            lambda: 'return id(ha_fresh);'
+          timeout: 5s
+
+  - id: preview_shots
+    then:
+      - script.execute: mock_settings_defaults
+      - script.execute: {id: sim_night_set, night: false}    # day, whatever the time (chime not muted)
+      - script.execute: {id: mock_shot, status: 1, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-inside.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 2, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-possibly.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-out.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 846, treq: 0, oreq: 0, settle: 700, name: "main-back-in.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 0, out: false, secs: 0,   treq: 0, oreq: 0, settle: 700, name: "main-unknown.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 2, out: true,  secs: 845, treq: 0, oreq: 0, settle: 700, name: "main-possibly-out.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 1, oreq: 0, settle: 700, name: "main-asked-waiting.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 3, out: false, secs: 0,   treq: 2, oreq: 0, settle: 700, name: "main-asked-on-it.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      # first flash of the chime ("on" phase), then the card at rest once the flashes end
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 639, treq: 0, oreq: 1, settle: 100,  name: "main-bring-in-flash.bmp"}
+      - script.wait: mock_shot
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 639, treq: 0, oreq: 1, settle: 2800, name: "main-bring-in.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_shot, status: 1, out: true,  secs: 487, treq: 0, oreq: 2, settle: 700, name: "main-bring-in-on-it.bmp"}
+      - script.wait: mock_shot
+      - delay: 300ms
+      - script.execute: {id: mock_possibly_shot, oreq: 0, settle: 700, name: "main-mine-possibly-out.bmp"}
+      - script.wait: mock_possibly_shot
+      - delay: 300ms
+      - script.execute: {id: mock_possibly_shot, oreq: 1, settle: 2800, name: "main-bring-in-possibly-out.bmp"}
+      - script.wait: mock_possibly_shot
+      - delay: 300ms
+      - script.execute: {id: mock_state, status: 1, out: false, secs: 0, treq: 0, oreq: 0}
+      - delay: 300ms
+      - script.execute: {id: mock_offline_shot, layer: 1, name: "main-offline-wifi.bmp"}
+      - script.wait: mock_offline_shot
+      - script.execute: {id: mock_offline_shot, layer: 2, name: "main-offline-tunnel.bmp"}
+      - script.wait: mock_offline_shot
+      - script.execute: {id: mock_offline_shot, layer: 3, name: "main-offline-ha.bmp"}
+      - script.wait: mock_offline_shot
+      - script.execute: {id: mock_settings_shot, tab: 0, name: "settings-alerts.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 1, name: "settings-night.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 2, name: "settings-screen.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 3, name: "settings-dogs.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: {id: mock_settings_shot, tab: 4, name: "settings-wifi.bmp"}
+      - script.wait: mock_settings_shot
+      - script.execute: mock_wifi_shots
+      - script.wait: mock_wifi_shots
+      - lvgl.page.show: {id: main_page, animation: NONE, time: 0ms}
+
+binary_sensor:
+  - {platform: sdl, id: key_1, key: SDLK_1, internal: true, on_press: [{lambda: 'id(status_code) = 1;'}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_2, key: SDLK_2, internal: true, on_press: [{lambda: 'id(status_code) = 2;'}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_3, key: SDLK_3, internal: true, on_press: [{lambda: 'id(status_code) = 3;'}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_0, key: SDLK_0, internal: true, on_press: [{lambda: 'id(status_code) = 0;'}, {script.execute: dogs_changed}]}
+  - {platform: sdl, id: key_b, key: SDLK_b, internal: true, on_press: [{script.execute: main_tap_mine}]}
+  - {platform: sdl, id: key_w, key: SDLK_w, internal: true, on_press: [{script.execute: {id: sim_toggle, name: wifi}}]}
+  - {platform: sdl, id: key_l, key: SDLK_l, internal: true, on_press: [{script.execute: {id: sim_toggle, name: tunnel}}]}
+  - {platform: sdl, id: key_h, key: SDLK_h, internal: true, on_press: [{script.execute: {id: sim_toggle, name: ha}}]}
+  - {platform: sdl, id: key_c, key: SDLK_c, internal: true, on_press: [{script.execute: settings_cycle_interval}]}
+  - {platform: sdl, id: key_m, key: SDLK_m, internal: true, on_press: [{script.execute: {id: settings_toggle, name: chime_enabled}}]}
+  - {platform: sdl, id: key_j, key: SDLK_j, internal: true, on_press: [{script.execute: sim_night_toggle}]}
+  - {platform: sdl, id: key_d, key: SDLK_d, internal: true, on_press: [{script.execute: screen_dim}]}
+  - {platform: sdl, id: key_test_chime, key: SDLK_t, internal: true, on_press: [{script.execute: chime_play}]}
+  - platform: sdl
+    id: key_r
+    key: SDLK_r
+    internal: true
+    on_press:
+      - lambda: |-
+          if (id(hh_req_to_us) == 0) {
+            // hh_ask, forced online (as if HA were up with fresh states)
+            ${hh_load} ${hh_now}
+            if (now > 0 && hh::ask(s, now, id(status_code), true)) {
+              ${hh_store}
+              id(household_changed).execute();
+            } else {
+              ESP_LOGW("mock", "R: ask needs status 2 or 3 (press 2 or 3 first)");
+            }
+          } else if (id(hh_req_to_us) == 1) {
+            id(hh_ack_request).execute();
+          } else {
+            id(hh_req_to_us) = 0;
+            id(hh_req_to_us_at) = 0;
+            id(household_changed).execute();
+          }
+  - platform: sdl
+    id: key_o
+    key: SDLK_o
+    internal: true
+    on_press:
+      - lambda: |-
+          if (id(hh_our_req) == 0) {
+            if (id(hh_dogs) == hh::INSIDE) id(hh_let_out).execute();   // asking needs them out
+            id(hh_ask_bring_in).execute();
+          } else if (id(hh_our_req) == 1) {
+            id(hh_on_it).execute();
+          } else {
+            id(hh_our_req) = 0;
+            id(hh_our_req_at) = 0;
+            id(household_changed).execute();
+          }
+  - {platform: sdl, id: key_p, key: SDLK_p, internal: true, on_press: [{script.execute: preview_shots}]}
+  - platform: sdl
+    id: key_s
+    key: SDLK_s
+    internal: true
+    on_press:
+      - lambda: 'id(wifi_saved) = !id(wifi_saved); ESP_LOGI("mock", "network saved: %s", id(wifi_saved) ? "yes" : "no");'
+      - script.execute: connectivity_check
+      - script.execute: wifi_route
+  - {platform: sdl, id: key_n, key: SDLK_n, internal: true, on_press: [{lambda: 'id(mock_scan_empty) = !id(mock_scan_empty); ESP_LOGI("mock", "scans find nothing: %s", id(mock_scan_empty) ? "yes" : "no");'}]}
