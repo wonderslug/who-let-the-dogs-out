@@ -21,7 +21,7 @@ In HA (`input_number.p_…`), for our dogs:
 | Setting | What it controls | Live | Test |
 |---|---|---|---|
 | `last_seen_minutes` | how long a backyard sighting counts as **out** | 5 | 2 |
-| `possibly_out_max_minutes` | how long a door opening counts as **possibly out** (0 = no limit) | 15 | 15 |
+| `possibly_out_max_minutes` | how long a door opening or an unanswered backyard sighting counts as **possibly out** (0 = no limit) | 15 | 15 |
 | `override_minutes` | how long a manual inside/out lasts (for **out**, the auto back in countdown) | 30 | 2 |
 | `auto_possibly_out_minutes` | how long our dogs stay **possibly out** after our auto back in | 5 | 5 |
 
@@ -59,7 +59,8 @@ flowchart TD
     D -- no --> E{"Inside sighting newer than<br/>backyard sighting?<br/>(live: only sightings that count, see below)"}
     E -- yes --> IN["inside"]
     E -- no --> F{"Ever seen in the backyard?"}
-    F -- yes --> P2["possibly_out<br/>(no time limit)"]
+    F -- "yes, within possibly_out_max_minutes<br/>of it (if set)" --> P2["possibly_out"]
+    F -- "yes, later" --> IN2["inside"]
     F -- no --> U2["unknown"]
 ```
 
