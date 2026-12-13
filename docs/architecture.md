@@ -48,7 +48,7 @@ A screen has no HA of its own. It reaches ours over a WireGuard tunnel to our pf
 router. Neighbors don't see each other: each screen shows only our side.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph NeighborHouse["Neighbor's house (one per screen)"]
         N(["Neighbor"])
         S["WLTDO screen<br/>ESP32-S3 · ESPHome · LVGL"]
@@ -60,19 +60,21 @@ flowchart LR
     NW -- "Internet<br/>(WireGuard UDP)" --> PF
 
     subgraph OurHouse["Our house"]
-        PF["pfSense router<br/>WireGuard peer, firewall"]
-        HA["Home Assistant<br/>owns our dogs' state,<br/>reads every screen"]
-        CAM["Dog cameras<br/>backyard + inside"]
-        DOOR["Patio door sensor"]
+        PF["Router<br/>WireGuard peer, firewall"]
+        subgraph HomeAssistant["Home Assistant"]
+            HA["Core<br/>state"]
+            ESPHOME["Device Admin <br/>updates / logs"]
+        end
+        DOOR["Sensors"]
+        SCREEN["Screens"]
         PH(["Our phones<br/>notifications"])
         PAGE(["HA Dogs page"])
-        MAC["Admin Mac<br/>make ota / logs"]
         PF -- "tunnel 10.8.10.0/24" --- HA
-        CAM --> HA
         DOOR --> HA
+        SCREEN --> HA
         HA --> PH
         HA --- PAGE
-        MAC -. "via pfSense" .-> PF
+        ESPHOME -. "via Router" .-> PF
     end
 ```
 
@@ -387,7 +389,8 @@ by name suffix. Per env (`p` = `dogs_live_` / `dogs_test_`):
 These are pasted into HA by hand. The local copies (not in git) are in `docs/ha/`: the screens package
 (`docs/ha/dogs_live_screens.yaml`,
 `docs/ha/dogs_test_screens.yaml`), the two Tessera tiles, and for live
-also the scripts, the automation, the trimmed "Dogs Live Lifecycle" and the Dogs page view.
+also the scripts, the automation, the trimmed "Dogs Live Lifecycle", "Dogs Live Tracking" and
+the Dogs page view.
 The sensors have to be a YAML package because HA's template helper UI has no attributes, and
 the list attributes are what the page and scripts read. This repo does not otherwise create
 anything in HA.
@@ -844,7 +847,9 @@ written for its owner, is [screen-owner-privacy-and-security.md](screen-owner-pr
   screen. The amp runs from 3.3 V, so the chime is about 0.5 W at most. The lowest backlight
   duty (`backlight_min_power`) is not checked on this panel yet.
 - No per-dog tracking. HA's status treats both dogs as one. A dog out of camera view can be
-  missed ([state-diagrams.md](state-diagrams.md#1-our-dogs--sensorp_status)).
+  missed. On live an inside sighting counts only with 2 dogs inside and the door closed, so
+  when only one dog was let out, seeing the other inside doesn't end it; Back in or the auto
+  back in does ([state-diagrams.md](state-diagrams.md#1-our-dogs--sensorp_status)).
 - After a reboot the screen keeps its household state (saved), but our status is unknown
   until HA re-sends it, so the card shows "Checking…". Countdowns and expiries wait until the
   clock is valid.

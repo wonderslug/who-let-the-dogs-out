@@ -5,6 +5,9 @@ One codebase, several boards, two environments (`live`, `test`), any number of n
 neighbor's screen owns its own household's state (their dogs, requests, timings) and Home
 Assistant finds every screen on its own.
 
+
+![Inside](docs/screens/main-inside.png) ![Outside](docs/screens/main-out.png)
+
 ## ESPHome version
 
 **ESPHome 2026.11.0**, pinned in [requirements.txt](requirements.txt) (same pin as the espcontrol project).

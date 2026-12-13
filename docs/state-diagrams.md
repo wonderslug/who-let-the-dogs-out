@@ -21,7 +21,7 @@ In HA (`input_number.p_…`), for our dogs:
 | Setting | What it controls | Live | Test |
 |---|---|---|---|
 | `last_seen_minutes` | how long a backyard sighting counts as **out** | 5 | 2 |
-| `possibly_out_max_minutes` | how long a door opening counts as **possibly out** (0 = no limit) | 0 | 0 |
+| `possibly_out_max_minutes` | how long a door opening counts as **possibly out** (0 = no limit) | 15 | 15 |
 | `override_minutes` | how long a manual inside/out lasts (for **out**, the auto back in countdown) | 30 | 2 |
 | `auto_possibly_out_minutes` | how long our dogs stay **possibly out** after our auto back in | 5 | 5 |
 
@@ -56,7 +56,7 @@ flowchart TD
     AB -- "yes, later" --> IN0["inside"]
     AB -- no --> D{"Patio door opened after the last<br/>backyard AND last inside sighting?<br/>(and within possibly_out_max_minutes, if set)"}
     D -- yes --> P1["possibly_out"]
-    D -- no --> E{"Inside sighting newer than<br/>backyard sighting?"}
+    D -- no --> E{"Inside sighting newer than<br/>backyard sighting?<br/>(live: only sightings that count, see below)"}
     E -- yes --> IN["inside"]
     E -- no --> F{"Ever seen in the backyard?"}
     F -- yes --> P2["possibly_out<br/>(no time limit)"]
@@ -70,16 +70,26 @@ The sighting and door timestamps come from **Dogs p Tracking**; the auto back in
 |---|---|---|
 | Backyard camera sees a dog (backpatio, backdoor, backyard) | `input_datetime.p_backyard_last_seen` | clears an **inside** override (an out override is confirmed, so its countdown keeps running) |
 | Backyard camera stops seeing a dog (count back to 0) | `input_datetime.p_backyard_last_seen` | — (so "within last_seen_minutes" counts from when the dog left view) |
-| Inside camera sees a dog (living room ×2, entrance) | `input_datetime.p_inside_last_seen` | clears any override and any auto back in waiting for the door |
+| Inside camera count changes (living room ×2, entrance) | `input_number.p_inside_count` | if the sighting **counts**, also stamps `input_datetime.p_inside_last_seen` and clears any override and any auto back in waiting for the door |
 | Patio door opens (test: also `input_boolean.dogs_test_patio_door` → on) | `input_datetime.p_patio_door_last_opened` | clears an **inside** override |
+| Patio door closes with at least 2 dogs inside (live) | `input_datetime.p_inside_last_seen` | as a sighting that counts (the cameras only report count changes, so dogs already in view count when the door shuts) |
 | Patio door closes while an auto back in is waiting (test: also the stand-in → off) | `input_datetime.p_auto_back_in` | turns `input_boolean.p_auto_back_in_pending` off |
 
 Test only follows the real cameras and door while `input_boolean.dogs_test_use_cameras` is on.
 
+**An inside sighting that counts.** Live: at least 2 dogs inside, with the patio door closed.
+Dogs inside = the higher of the two living room cameras (they see the same room) plus the
+entrance camera. One dog seen inside says nothing about the other, so it is recorded in the
+count and otherwise ignored. Test: any inside sighting counts.
+
+`input_number.p_inside_count` and `p_backyard_count` hold the count at the last sighting, not
+what the cameras see now: they are never set back to 0 when the dogs leave view.
+
 The status does not track individual dogs. A dog a backyard camera can see makes it **out**, but
 a dog in the yard that no camera can see is missed: if the other dog is then seen inside, the
-status says **inside**. Cameras only record a new sighting when their count changes, so a
-manual override is not cleared by a dog that sits still in view.
+status says **inside** on test (live needs both dogs seen inside). Cameras only record a new
+sighting when their count changes, so a manual override is not cleared by a dog that sits still
+in view.
 
 ### The override — `input_select.p_override`
 
@@ -92,8 +102,8 @@ stateDiagram-v2
     out --> inside: Back in
     inside --> none: override_minutes pass
     out --> none: override_minutes pass (auto back in)
-    inside --> none: any camera sighting
-    out --> none: inside camera sighting
+    inside --> none: backyard sighting, or an inside sighting that counts
+    out --> none: inside sighting that counts
     inside --> none: patio door opens
 ```
 
@@ -113,7 +123,7 @@ stateDiagram-v2
     out --> waiting: countdown ends, door open
     waiting --> possibly_out: door closes
     possibly_out --> inside: auto_possibly_out_minutes pass
-    waiting --> [*]: inside camera sighting, or a new Letting out / Back in
+    waiting --> [*]: inside sighting that counts, or a new Letting out / Back in
 ```
 
 - Countdown ends with the door closed: `Dogs p Lifecycle` stamps `input_datetime.p_auto_back_in`.
